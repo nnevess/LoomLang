@@ -109,13 +109,8 @@ impl Value {
         }
     }
 
-    /// Whether dropping this reference frees a tuple or a case.
-    fn is_last(&self) -> bool {
-        match self {
-            Value::Natural(_) => false,
-            Value::Tuple(tuple) => Rc::strong_count(tuple) == 1,
-            Value::Case(case) => Rc::strong_count(case) == 1,
-        }
+    fn is_natural(&self) -> bool {
+        matches!(self, Value::Natural(_))
     }
 }
 
@@ -124,9 +119,12 @@ enum Piece<'a> {
     Number(&'a Nat),
 }
 
+// Rust drops the fields of a tuple one after the other. Two fields can be the same part, and then
+// the second drop frees it, although neither field alone is its last holder. So every tuple that
+// holds more than naturals leaves its fields to the list in `free`.
 impl Drop for Tuple {
     fn drop(&mut self) {
-        if self.fields.iter().any(Value::is_last) {
+        if !self.fields.iter().all(Value::is_natural) {
             free(std::mem::take(&mut self.fields).into_vec());
         }
     }
@@ -134,7 +132,7 @@ impl Drop for Tuple {
 
 impl Drop for Case {
     fn drop(&mut self) {
-        if self.payload.is_last() {
+        if !self.payload.is_natural() {
             free(vec![std::mem::replace(&mut self.payload, Value::Natural(Nat::ZERO))]);
         }
     }
@@ -207,6 +205,26 @@ mod tests {
         assert!(value.fits(&mut room, &tags()).is_ok());
         assert!(value.fits(&mut 100, &tags()).is_err());
         drop(value);
+    }
+
+    #[test]
+    fn deep_values_with_shared_parts_drop() {
+        // Every level holds the level below several times, so no single reference is the last.
+        let shapes: [fn(Value) -> Value; 4] = [
+            |x| Value::tuple(Box::new([x.clone(), x])),
+            |x| Value::tuple(Box::new([x.clone(), natural(1), x.clone(), x])),
+            |x| Value::case(0, Value::tuple(Box::new([x.clone(), x]))),
+            |x| Value::tuple(Box::new([x.clone(), Value::case(0, x)])),
+        ];
+        for shape in shapes {
+            let mut value = natural(5);
+            for _ in 0..200_000 {
+                value = shape(value);
+            }
+            let part = value.clone();
+            drop(value);
+            drop(part);
+        }
     }
 
     #[test]

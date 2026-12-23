@@ -203,6 +203,30 @@ def deep_taken_apart(n):
     return document(definitions, n), returned(result), paid, 20 * n + 11
 
 
+def shared_parts(n):
+    """A loop puts its value n times into a pair twice, ⟨x, x⟩, and then lets it go."""
+    definitions = {
+        "d": plain(["p"], "c", c=["call", "f", ["a", "z"]], a=["local", "d.p"], z=["literal", "zero"]),
+        "f": plain(["n", "x"], "c", c=["case_of", "t", "order", [[1, "end"]], "again"], **ZERO_TEST,
+                   end=["literal", "one"], again=["call", "f", ["m", "y"]], **LESS,
+                   y=["tuple", ["y1", "y2"]], y1=["local", "f.x"], y2=["local", "f.x"]),
+    }
+    rounds = countdown(n, lambda k: total(test_and_less(k), READ, READ, tuple_of(1, 1), CALL))
+    paid = total(ENTRY, READ, READ, CALL, rounds, READ, READ, compare(1, 1), READ)
+    return document(definitions, n), returned(1), paid, 10 * n + 8
+
+
+def shared_until_the_cut(n):
+    """d(p) = d(⟨p, p⟩) without end. The grant covers n rounds, and the next read is refused."""
+    definitions = {"d": plain(["p"], "c", c=["call", "d", ["t"]], t=["tuple", ["a", "b"]], a=["local", "d.p"],
+                              b=["local", "d.p"])}
+    later = total(READ, READ, tuple_of(1, 1), CALL)
+    paid = total(ENTRY, READ, READ, tuple_of(2, 2), CALL, [(n - 1) * x for x in later])
+    made = document(definitions, 2)
+    made["grant"]["W"] = paid[0]
+    return made, {"end": "cut", "stop": {"axis": "work"}}, paid, 4 * n + 2
+
+
 def doubling(n):
     """A number doubled n times."""
     definitions = {
@@ -254,6 +278,8 @@ FAMILIES = [
     (deep_result, 100, 1_000_000),
     (deep_failure, 100, 1_000_000),
     (deep_taken_apart, 100, 1_000_000),
+    (shared_parts, 100, 1_000_000),
+    (shared_until_the_cut, 100, 1_000_000),
     (doubling, 200, 100_000),
     (large_number, 200, 1_000_000),
     (deep_program, 200, 100_000),
@@ -261,19 +287,37 @@ FAMILIES = [
 ]
 
 
-# A process counts the memory of the one it was forked from, so a small one starts the evaluator.
+# What the system reports for a finished process includes the memory of the one that started it. So
+# this small debugger stops the evaluator on its way out and reads the peak of the evaluator itself.
 LAUNCHER = """
-import os, resource, sys, time
+import ctypes, os, resource, sys, time
+ptrace = ctypes.CDLL(None).ptrace
+ptrace.argtypes = [ctypes.c_long] * 4
+TRACEME, CONTINUE, SETOPTIONS, TRACEEXIT, EXIT_EVENT = 0, 7, 0x4200, 1 << 6, 5 | 6 << 8
 resource.setrlimit(resource.RLIMIT_STACK, (256 << 10, 256 << 10))
 began = time.perf_counter()
-child = os.posix_spawn(sys.argv[1], sys.argv[1:], os.environ, file_actions=[(os.POSIX_SPAWN_DUP2, 1, 2)])
-_, status, usage = os.wait4(child, 0)
-print(os.waitstatus_to_exitcode(status), time.perf_counter() - began, usage.ru_maxrss / 1024, file=sys.stderr)
+child = os.fork()
+if child == 0:
+    os.dup2(1, 2)
+    ptrace(TRACEME, 0, 0, 0)
+    os.execv(sys.argv[1], sys.argv[1:])
+os.waitpid(child, 0)
+ptrace(SETOPTIONS, child, 0, TRACEEXIT)
+ptrace(CONTINUE, child, 0, 0)
+peak = 0
+while os.WIFSTOPPED(status := os.waitpid(child, 0)[1]):
+    if status >> 8 == EXIT_EVENT:
+        with open(f"/proc/{child}/status") as file:
+            peak = next(int(line.split()[1]) for line in file if line.startswith("VmHWM"))
+        ptrace(CONTINUE, child, 0, 0)
+    else:
+        ptrace(CONTINUE, child, 0, os.WSTOPSIG(status))
+print(os.waitstatus_to_exitcode(status), time.perf_counter() - began, peak / 1024, file=sys.stderr)
 """
 
 
 def measured(text, *options):
-    """Runs this evaluator with a small stack. Gives exit code, output, seconds and peak MiB."""
+    """Runs this evaluator with a small stack. Gives exit code, output, seconds and its peak MiB."""
     command = [sys.executable, "-I", "-S", "-c", LAUNCHER, RUST, *options]
     run = subprocess.run(command, input=text, capture_output=True, check=True)
     code, seconds, peak = run.stderr.split()
