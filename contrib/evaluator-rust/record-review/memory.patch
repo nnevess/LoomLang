@@ -1,0 +1,231 @@
+diff --git a/contrib/evaluator-rust/src/main.rs b/contrib/evaluator-rust/src/main.rs
+--- a/contrib/evaluator-rust/src/main.rs
++++ b/contrib/evaluator-rust/src/main.rs
+@@ -43,7 +43,8 @@ standard input, which has exactly BYTES bytes. OBSERVER is ordinary or linked-ex
+ not used. A record that is longer than 1024 MiB is not printed, not even a part of it.
+ 
+ Exit codes: 0 the run ended or has a report before entry, 1 the command or a file failed,
+-2 the document is refused or does not have BYTES bytes, 3 one of the three limits was reached.";
++2 the document is refused or does not have BYTES bytes, 3 one of the three limits was reached,
++or the memory was too small for the record.";
+ 
+ struct Options {
+     linked_exact: bool,
+@@ -111,6 +112,7 @@ fn record_options() -> Option<(Observer, String)> {
+ 
+ /// Prints the event record of the document on standard input, all of it or nothing.
+ fn record(observer: Observer, bytes: &str) -> Result<(), Failure> {
++    memory::end_when_exhausted();
+     let mut text = Vec::new();
+     io::stdin().read_to_end(&mut text)?;
+     if text.len().to_string() != bytes {
+@@ -124,7 +126,9 @@ fn record(observer: Observer, bytes: &str) -> Result<(), Failure> {
+         Decision::Enter(choices) => record::run(&start, &choices, observer)?,
+     };
+     let mut out = io::stdout().lock();
+-    out.write_all(&lines)?;
++    for block in &lines {
++        out.write_all(block)?;
++    }
+     Ok(out.flush()?)
+ }
+ 
+diff --git a/contrib/evaluator-rust/src/memory.rs b/contrib/evaluator-rust/src/memory.rs
+--- a/contrib/evaluator-rust/src/memory.rs
++++ b/contrib/evaluator-rust/src/memory.rs
+@@ -1,12 +1,14 @@
+ //! A count of the bytes in use, so that a run can stop before memory runs out.
+ //!
+ //! Rust ends the process when an allocation fails. A run with a large grant can ask for any
+-//! amount of memory, so the evaluator checks this count at every event and stops by itself.
++//! amount of memory, so the plain run checks this count at every event and stops by itself. The
++//! record has no such limit: it ends when an allocation fails, with an exit code of its own.
+ 
+ #![allow(unsafe_code)]
+ 
+ use std::alloc::{GlobalAlloc, Layout, System};
+-use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
++use std::io::{self, Write};
++use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
+ 
+ struct Counting;
+ 
+@@ -15,6 +17,22 @@ static ALLOCATOR: Counting = Counting;
+ 
+ static USED: AtomicUsize = AtomicUsize::new(0);
+ 
++static ENDS: AtomicBool = AtomicBool::new(false);
++
++/// From now on a failed allocation ends the program with a message and exit code 3, not with a
++/// signal. This is for a run that writes nothing before it has everything.
++pub fn end_when_exhausted() {
++    ENDS.store(true, Relaxed);
++}
++
++fn found(block: *mut u8) -> *mut u8 {
++    if block.is_null() && ENDS.swap(false, Relaxed) {
++        let _ = io::stderr().write_all(b"no record: there is not enough memory for it\n");
++        std::process::exit(3);
++    }
++    block
++}
++
+ /// About how many bytes the program holds now.
+ pub fn used() -> usize {
+     USED.load(Relaxed)
+@@ -35,7 +53,7 @@ fn change(taken: usize, given_back: usize) {
+ unsafe impl GlobalAlloc for Counting {
+     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+         change(size(layout.size()), 0);
+-        unsafe { System.alloc(layout) }
++        found(unsafe { System.alloc(layout) })
+     }
+ 
+     unsafe fn dealloc(&self, block: *mut u8, layout: Layout) {
+@@ -45,6 +63,6 @@ unsafe impl GlobalAlloc for Counting {
+ 
+     unsafe fn realloc(&self, block: *mut u8, layout: Layout, bytes: usize) -> *mut u8 {
+         change(size(bytes), size(layout.size()));
+-        unsafe { System.realloc(block, layout, bytes) }
++        found(unsafe { System.realloc(block, layout, bytes) })
+     }
+ }
+diff --git a/contrib/evaluator-rust/src/record/ledger.rs b/contrib/evaluator-rust/src/record/ledger.rs
+--- a/contrib/evaluator-rust/src/record/ledger.rs
++++ b/contrib/evaluator-rust/src/record/ledger.rs
+@@ -488,7 +488,7 @@ impl<'a, 't> Ledger<'a, 't> {
+ 
+     /// Writes the last line, which says how the run ended and which reads show it. Gives the
+     /// whole record.
+-    pub fn close(mut self, end: (&'static str, Out), reads: Out) -> Result<Vec<u8>, TooLong> {
++    pub fn close(mut self, end: (&'static str, Out), reads: Out) -> Result<Vec<Vec<u8>>, TooLong> {
+         let mut projection = vec![
+             end,
+             ("public_actions", Out::List(vec![])),
+@@ -503,7 +503,7 @@ impl<'a, 't> Ledger<'a, 't> {
+         let members =
+             vec![("projection", Out::Object(projection)), ("private_projection_accesses", reads)];
+         self.lines.add("public-projection", members)?;
+-        Ok(self.lines.into_bytes())
++        Ok(self.lines.into_blocks())
+     }
+ }
+ 
+diff --git a/contrib/evaluator-rust/src/record/lines.rs b/contrib/evaluator-rust/src/record/lines.rs
+--- a/contrib/evaluator-rust/src/record/lines.rs
++++ b/contrib/evaluator-rust/src/record/lines.rs
+@@ -11,12 +11,12 @@ pub const LONGEST: usize = 1 << 30;
+ pub struct Lines<'a, 't> {
+     start: &'a Start<'t>,
+     pub observer: Observer,
+-    bytes: Vec<u8>,
++    bytes: Blocks,
+ }
+ 
+ impl<'a, 't> Lines<'a, 't> {
+     pub fn new(start: &'a Start<'t>, observer: Observer) -> Lines<'a, 't> {
+-        Lines { start, observer, bytes: Vec::new() }
++        Lines { start, observer, bytes: Blocks::default() }
+     }
+ 
+     pub fn add(&mut self, kind: &'static str, members: Members) -> Result<(), TooLong> {
+@@ -27,26 +27,38 @@ impl<'a, 't> Lines<'a, 't> {
+             ("kind", Out::Text(kind)),
+         ];
+         line.extend(members);
+-        let mut end = Bounded(&mut self.bytes);
+-        let written = Out::Object(line).write(&mut end, &[]).and_then(|()| end.write_all(b"\n"));
++        let end = &mut self.bytes;
++        let written = Out::Object(line).write(end, &[]).and_then(|()| end.write_all(b"\n"));
+         written.map_err(|_| TooLong)
+     }
+ 
+-    pub fn into_bytes(self) -> Vec<u8> {
+-        self.bytes
++    pub fn into_blocks(self) -> Vec<Vec<u8>> {
++        self.bytes.blocks
+     }
+ }
+ 
+-/// Takes bytes until there are too many. A label can be long, and a line can repeat it often.
+-struct Bounded<'a>(&'a mut Vec<u8>);
++/// The record so far, in blocks of 1 MiB. They never move, so the record needs its own size only.
++#[derive(Default)]
++struct Blocks {
++    blocks: Vec<Vec<u8>>,
++    length: usize,
++}
++
++const BLOCK: usize = 1 << 20;
+ 
+-impl Write for Bounded<'_> {
++/// Takes bytes until there are too many. A label can be long, and a line can repeat it often.
++impl Write for Blocks {
+     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+-        if bytes.len() > LONGEST - self.0.len() {
++        if bytes.len() > LONGEST - self.length {
+             return Err(io::ErrorKind::WriteZero.into());
+         }
+-        self.0.extend_from_slice(bytes);
+-        Ok(bytes.len())
++        if self.length == BLOCK * self.blocks.len() {
++            self.blocks.push(Vec::with_capacity(BLOCK));
++        }
++        let taken = bytes.len().min(BLOCK * self.blocks.len() - self.length);
++        self.blocks.last_mut().unwrap().extend_from_slice(&bytes[..taken]);
++        self.length += taken;
++        Ok(taken)
+     }
+ 
+     fn flush(&mut self) -> io::Result<()> {
+diff --git a/contrib/evaluator-rust/src/record/run.rs b/contrib/evaluator-rust/src/record/run.rs
+--- a/contrib/evaluator-rust/src/record/run.rs
++++ b/contrib/evaluator-rust/src/record/run.rs
+@@ -132,7 +132,7 @@ impl<'a, 't> Run<'a, 't> {
+     }
+ 
+     /// Runs the entry on its input and gives the whole record.
+-    pub fn record(mut self, input: usize) -> Result<Vec<u8>, TooLong> {
++    pub fn record(mut self, input: usize) -> Result<Vec<Vec<u8>>, TooLong> {
+         let value = match self.entry(input).and_then(|root| self.evaluate(root)) {
+             Ok(value) => value,
+             Err(Halt::Cut(axis, stop)) => return self.stopped(("axis", axis), stop),
+@@ -148,7 +148,7 @@ impl<'a, 't> Run<'a, 't> {
+     }
+ 
+     /// The whole record of a run that fails, since no rule of a definition matches its arguments.
+-    fn failed(self, definition: usize, arguments: &[usize]) -> Result<Vec<u8>, TooLong> {
++    fn failed(self, definition: usize, arguments: &[usize]) -> Result<Vec<Vec<u8>>, TooLong> {
+         let (values, observer) = (&self.values, self.ledger.observer());
+         let shown = arguments.iter().map(|argument| values.shown(*argument));
+         let payload = vec![
+@@ -167,7 +167,7 @@ impl<'a, 't> Run<'a, 't> {
+ 
+     /// The whole record of a run that has no value, for this reason and with this stop object of
+     /// its last event. Every analysis that waits for its subject has a line.
+-    fn stopped(mut self, reason: (&str, &str), stop: Out<'t>) -> Result<Vec<u8>, TooLong> {
++    fn stopped(mut self, reason: (&str, &str), stop: Out<'t>) -> Result<Vec<Vec<u8>>, TooLong> {
+         while let Some(waiting) = self.waiting.pop() {
+             if let Waiting::Subject(analysis) = waiting {
+                 self.cut_subject(&analysis, stop.clone())?;
+diff --git a/contrib/evaluator-rust/src/record.rs b/contrib/evaluator-rust/src/record.rs
+--- a/contrib/evaluator-rust/src/record.rs
++++ b/contrib/evaluator-rust/src/record.rs
+@@ -47,14 +47,14 @@ impl Observer {
+ pub struct TooLong;
+ 
+ /// The record of a start with one ground against its entry.
+-pub fn report(start: &Start, observer: Observer, report: &Report) -> Result<Vec<u8>, TooLong> {
++pub fn report(start: &Start, observer: Observer, report: &Report) -> Result<Vec<Vec<u8>>, TooLong> {
+     let mut lines = Lines::new(start, observer);
+     lines.add("pre-entry", vec![("report", report.to_out(start.program))])?;
+-    Ok(lines.into_bytes())
++    Ok(lines.into_blocks())
+ }
+ 
+ /// The record of a run.
+-pub fn run(start: &Start, choices: &Choices, observer: Observer) -> Result<Vec<u8>, TooLong> {
++pub fn run(start: &Start, choices: &Choices, observer: Observer) -> Result<Vec<Vec<u8>>, TooLong> {
+     let (Some(work), Some(construction), Some(input)) =
+         (&start.work, &start.construction, start.input)
+     else {
