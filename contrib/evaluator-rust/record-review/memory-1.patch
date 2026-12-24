@@ -35,7 +35,7 @@ index 662c1af..1e3a7d4 100644
      Ok(out.flush()?)
  }
 diff --git a/contrib/evaluator-rust/src/memory.rs b/contrib/evaluator-rust/src/memory.rs
-index 128081c..82efd68 100644
+index 128081c..78f2c4d 100644
 --- a/contrib/evaluator-rust/src/memory.rs
 +++ b/contrib/evaluator-rust/src/memory.rs
 @@ -1,12 +1,14 @@
@@ -44,7 +44,7 @@ index 128081c..82efd68 100644
  //! Rust ends the process when an allocation fails. A run with a large grant can ask for any
 -//! amount of memory, so the evaluator checks this count at every event and stops by itself.
 +//! amount of memory, so the plain run checks this count at every event and stops by itself. The
-+//! record has no such limit: it ends when an allocation fails, with an exit code of its own.
++//! record has no such limit. When an allocation fails there, it ends with exit code 3 and a message.
  
  #![allow(unsafe_code)]
  

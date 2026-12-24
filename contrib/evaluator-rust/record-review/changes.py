@@ -1,12 +1,14 @@
 """changes.py list                     small changes of the code that writes the record, made by rule and not by thought
 changes.py build [FIRST [COUNT]]     a program for each, in WORK/changes
 changes.py judge [FIRST [COUNT]]     do the cases of ../compare/record.py notice it, and do the reviewer's documents?
+changes.py count FAULT...            how many cases of ../compare/record.py notice a fault of faults.py?
 
 faults.py has the faults that the reviewer thought of. Here every place of record.rs and record/ gets its turn: a
 comparison, a logical or arithmetic sign, a number, true and false, a missing `!`, the two parts of a pair, min and
 max, an iterator that runs the other way, and a statement that is left out. A change that rustc refuses is counted
 and dropped. The cases are those that theirs.py and hunt.py have stored, so run `theirs.py cases` and `hunt.py check`
-first. A planted program runs all of them in one process (HARNESS), until a record has another digest."""
+first. A planted program runs all of them in one process (HARNESS), until a record has another digest. If all are
+right, two calls follow that have a record above 1 GiB: that of record.py and that of hunt.py."""
 
 import collections
 import concurrent.futures as cf
@@ -20,6 +22,8 @@ import sys
 import time
 
 import both
+import faults
+import hunt
 
 WORK = both.WORK + "/changes"
 FILES = ["record.rs"] + [f"record/{name}.rs" for name in ("ledger", "run", "sizing", "values", "run/between", "run/primitives", "run/rules", "lines")]
@@ -214,7 +218,51 @@ def judge(number):
     return number, out
 
 
+def long_calls(number):
+    """Which of the two calls with a record above 1 GiB notices it? The programs still have their own main function."""
+    program = f"{WORK}/{number}"
+    call = "import sys; sys.path.insert(0, sys.argv[1]); import record; sys.exit(not record.leaves_out_a_long_record())"
+    env = dict(os.environ, LOOM_RUST=program, LOOM_REFERENCE=both.REFERENCE)
+    theirs = subprocess.run([sys.executable, "-B", "-c", call, both.CRATE + "/compare"], env=env, capture_output=True)
+    assert theirs.returncode in (0, 1) and b"a record of more than 1024 MiB" in theirs.stdout, theirs.stderr[-300:]
+    return [name for name, noticed in (("theirs", theirs.returncode), ("mine", hunt.last_calls(program))) if noticed]
+
+
+def count(name):
+    """All cases of record.py on one fault of faults.py, also after the first that notices it."""
+    _, _, *parts = next(fault for fault in faults.FAULTS if fault[0] == name)
+    saved = {}
+    for file, old, new in [parts] if isinstance(parts[0], str) else parts[0]:
+        path = f"{crate(0)}/src/{file}"
+        text = open(path, encoding="utf-8").read()
+        assert text.count(old) == 1
+        saved.setdefault(path, text)
+        open(path, "w", encoding="utf-8").write(text.replace(old, new))
+    built = compile(0, f"{WORK}/{name}")
+    for path, text in saved.items():
+        open(path, "w", encoding="utf-8").write(text)
+    assert built, name
+    right = [run[9:17] for run in runs(f"{WORK}/theirs.pack")]
+    *found, last = subprocess.run([f"{WORK}/{name}", "--pack", f"{WORK}/theirs.pack", "all"], capture_output=True, text=True).stdout.split()
+    assert last == "all" and len(found) == len(right)
+    print(name, sum(struct.pack("<Q", int(x)) != y for x, y in zip(found, right)), "of", len(right), flush=True)
+
+
+def runs(path):
+    """The runs in a pack."""
+    data, at = open(path, "rb").read(), 0
+    while at < len(data):
+        end = at + 17 + struct.unpack("<Q", data[at + 1:at + 9])[0]
+        yield data[at:end]
+        at = end
+
+
 def main():
+    if sys.argv[1] == "count":
+        packs()
+        for name in sys.argv[2:]:
+            count(name)
+        return
     some = changes()
     if sys.argv[1] == "list":
         for change in some:
@@ -231,11 +279,16 @@ def main():
         return
     packs()
     kinds = collections.Counter()
+    some = [change for change in some if os.path.exists(f"{WORK}/{change[0]}")]
     with cf.ThreadPoolExecutor(JOBS) as pool:
-        for change, (number, out) in zip([c for c in some if os.path.exists(f"{WORK}/{c[0]}")], pool.map(judge, [c[0] for c in some if os.path.exists(f"{WORK}/{c[0]}")])):
-            by = [name for name in ("theirs", "mine") if out[name] != "all"]
-            kinds["noticed by " + " and ".join(by) if by else "NOT NOTICED"] += 1
-            print("noticed by " + " and ".join(by) if by else "NOT NOTICED", "|", show(change), "|", out["theirs"], "|", out["mine"], flush=True)
+        judged = list(pool.map(judge, [change[0] for change in some]))
+    for change, (number, out) in zip(some, judged):
+        by, how = [name for name in ("theirs", "mine") if out[name] != "all"], f"{out['theirs']} | {out['mine']}"
+        if not by:
+            by, how = long_calls(number), "only the calls with a record above 1 GiB can tell"
+        verdict = "noticed by " + " and ".join(by) if by else "NOT NOTICED"
+        kinds[verdict] += 1
+        print(verdict, "|", show(change), "|", how, flush=True)
     print(dict(kinds), f"{time.time() - begin:.0f} s")
 
 

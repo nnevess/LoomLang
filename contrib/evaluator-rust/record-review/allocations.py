@@ -5,9 +5,9 @@
 PROGRAM is this evaluator, or a copy of it with memory-1.patch. Run k of a document gets no memory from
 its k-th allocation on, or only the k-th fails, so there are two groups of runs for each document. A
 document with more than N allocations (4000 if not given) has N/2 of them tried, spread evenly, and
-the last N/2. A run without the whole record must print nothing, and it must not end with 0, or with
-2 unless the document is refused. The exit code of this script is 1 if one broke this rule, or if a
-run did not end within ten seconds. It needs Linux with glibc and a C compiler.
+the last N/2. A run that does not end as with enough memory must print nothing, and it must not end
+with 0 or 2. The exit code of this script is 1 if one broke this rule, or if a run did not end within
+ten seconds. It needs Linux with glibc and a C compiler.
 """
 
 import collections
@@ -94,12 +94,13 @@ def main(arguments):
                 ends = list(pool.map(lambda k: run(program, data, FAILS=str(k), **way), numbers))
             kinds = collections.defaultdict(list)
             for number, (end, output, message) in zip(numbers, ends):
-                size = "the same output" if output == whole else "nothing" if not output else "A PART"
+                size = "nothing" if not output else "the same output" if output == whole else "A PART"
                 says = message.decode(errors="replace").split("\n")[0]
                 if says.startswith("memory allocation of"):
                     says = "a memory allocation failed"
                 kinds[end, size, says[:60]].append(number)
-                broken += (output != whole and (output != b"" or end in (0, 2) and code != 2)) or isinstance(end, str)
+                if (end, output) != (code, whole):
+                    broken += output != b"" or end in (0, 2) or isinstance(end, str)
             print("  only one fails" if way else "  that one and all later ones fail")
             for (end, size, says), at in sorted(kinds.items(), key=lambda kind: kind[1][0]):
                 print(f"    {len(at)} runs, {at[0]} to {at[-1]}: {end}, {size}, {says!r}", flush=True)

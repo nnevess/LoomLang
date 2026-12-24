@@ -1,6 +1,6 @@
 Proposed in RECORD-REVIEW.md, finding 1, to be applied after memory-1.patch: the record is kept in
-parts that never move, so it needs its own size and not twice as much. In the root of the repository:
-git apply contrib/evaluator-rust/record-review/memory-2.patch
+parts, so it needs little more than its own size, not up to twice as much. In the root of the
+repository: git apply contrib/evaluator-rust/record-review/memory-2.patch
 
 diff --git a/contrib/evaluator-rust/src/main.rs b/contrib/evaluator-rust/src/main.rs
 index 1e3a7d4..98af3c8 100644
@@ -84,71 +84,90 @@ index f47afa8..7791dad 100644
  }
  
 diff --git a/contrib/evaluator-rust/src/record/lines.rs b/contrib/evaluator-rust/src/record/lines.rs
-index 195fa08..201cac0 100644
+index 195fa08..f834445 100644
 --- a/contrib/evaluator-rust/src/record/lines.rs
 +++ b/contrib/evaluator-rust/src/record/lines.rs
-@@ -8,15 +8,25 @@ use std::io::{self, Write};
+@@ -8,15 +8,22 @@ use std::io::{self, Write};
  /// How many bytes a record may have.
  pub const LONGEST: usize = 1 << 30;
  
-+/// A record in parts, each of whole lines. A part never moves, so a long record needs little more
-+/// than its own size.
++/// A record in parts. They end anywhere, also inside a line, and only the first is ever moved. So a
++/// record needs little more than its own size.
 +pub type Parts = Vec<Vec<u8>>;
 +
-+/// From this size on a part is not continued.
++/// The room of a part. The first has less as long as that is enough.
 +const PART: usize = 1 << 20;
 +
  pub struct Lines<'a, 't> {
      start: &'a Start<'t>,
      pub observer: Observer,
 -    bytes: Vec<u8>,
-+    full: Parts,
-+    last: Vec<u8>,
-+    /// How many bytes the last part may have.
-+    most: usize,
++    bytes: Bounded,
  }
  
  impl<'a, 't> Lines<'a, 't> {
      pub fn new(start: &'a Start<'t>, observer: Observer) -> Lines<'a, 't> {
 -        Lines { start, observer, bytes: Vec::new() }
-+        Lines { start, observer, full: Vec::new(), last: Vec::new(), most: LONGEST }
++        Lines { start, observer, bytes: Bounded { full: vec![], last: vec![], left: LONGEST } }
      }
  
      pub fn add(&mut self, kind: &'static str, members: Members) -> Result<(), TooLong> {
-@@ -27,22 +37,28 @@ impl<'a, 't> Lines<'a, 't> {
+@@ -27,25 +34,47 @@ impl<'a, 't> Lines<'a, 't> {
              ("kind", Out::Text(kind)),
          ];
          line.extend(members);
 -        let mut end = Bounded(&mut self.bytes);
-+        if self.last.len() >= PART {
-+            self.most -= self.last.len();
-+            self.last.shrink_to_fit();
-+            self.full.push(std::mem::take(&mut self.last));
-+        }
-+        let mut end = Bounded(&mut self.last, self.most);
-         let written = Out::Object(line).write(&mut end, &[]).and_then(|()| end.write_all(b"\n"));
+-        let written = Out::Object(line).write(&mut end, &[]).and_then(|()| end.write_all(b"\n"));
++        let end = &mut self.bytes;
++        let written = Out::Object(line).write(end, &[]).and_then(|()| end.write_all(b"\n"));
          written.map_err(|_| TooLong)
      }
  
 -    pub fn into_bytes(self) -> Vec<u8> {
 -        self.bytes
-+    pub fn into_parts(mut self) -> Parts {
-+        self.full.push(self.last);
-+        self.full
++    pub fn into_parts(self) -> Parts {
++        let mut parts = self.bytes.full;
++        parts.push(self.bytes.last);
++        parts
      }
  }
  
  /// Takes bytes until there are too many. A label can be long, and a line can repeat it often.
 -struct Bounded<'a>(&'a mut Vec<u8>);
-+struct Bounded<'a>(&'a mut Vec<u8>, usize);
++struct Bounded {
++    full: Parts,
++    last: Vec<u8>,
++    /// How many bytes may still come.
++    left: usize,
++}
++
++impl Bounded {
++    /// Begins another part, with room for these many bytes at least, if the last is a full one.
++    #[cold]
++    fn begin(&mut self, bytes: usize) {
++        if self.last.capacity() >= PART {
++            let next = Vec::with_capacity(bytes.max(PART));
++            self.full.push(std::mem::replace(&mut self.last, next));
++        }
++    }
++}
  
- impl Write for Bounded<'_> {
+-impl Write for Bounded<'_> {
++impl Write for Bounded {
      fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
 -        if bytes.len() > LONGEST - self.0.len() {
-+        if bytes.len() > self.1 - self.0.len() {
++        if bytes.len() > self.left {
              return Err(io::ErrorKind::WriteZero.into());
          }
-         self.0.extend_from_slice(bytes);
+-        self.0.extend_from_slice(bytes);
++        self.left -= bytes.len();
++        if bytes.len() > self.last.capacity() - self.last.len() {
++            self.begin(bytes.len());
++        }
++        self.last.extend_from_slice(bytes);
+         Ok(bytes.len())
+     }
+ 
 diff --git a/contrib/evaluator-rust/src/record/run.rs b/contrib/evaluator-rust/src/record/run.rs
 index e9bb59b..109cec2 100644
 --- a/contrib/evaluator-rust/src/record/run.rs
