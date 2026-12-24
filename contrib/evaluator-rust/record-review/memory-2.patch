@@ -1,0 +1,191 @@
+Proposed in RECORD-REVIEW.md, finding 1, to be applied after memory-1.patch: the record is kept in
+parts that never move, so it needs its own size and not twice as much. In the root of the repository:
+git apply contrib/evaluator-rust/record-review/memory-2.patch
+
+diff --git a/contrib/evaluator-rust/src/main.rs b/contrib/evaluator-rust/src/main.rs
+index 1e3a7d4..98af3c8 100644
+--- a/contrib/evaluator-rust/src/main.rs
++++ b/contrib/evaluator-rust/src/main.rs
+@@ -123,11 +123,13 @@ fn record(observer: Observer, bytes: &str) -> Result<(), Failure> {
+     }
+     let document = Document::read(&text).map_err(Refusal::Reader)?;
+     let start = Start::read(document.root())?;
+-    let lines = match admission::decide(&start, observer == Observer::LinkedExact)? {
++    let parts = match admission::decide(&start, observer == Observer::LinkedExact)? {
+         Decision::Report(report) => record::report(&start, observer, &report)?,
+         Decision::Enter(choices) => record::run(&start, &choices, observer)?,
+     };
+-    out.write_all(&lines)?;
++    for part in &parts {
++        out.write_all(part)?;
++    }
+     Ok(out.flush()?)
+ }
+ 
+diff --git a/contrib/evaluator-rust/src/record.rs b/contrib/evaluator-rust/src/record.rs
+index 8417b8e..874cd02 100644
+--- a/contrib/evaluator-rust/src/record.rs
++++ b/contrib/evaluator-rust/src/record.rs
+@@ -20,7 +20,7 @@ use crate::nat::Nat;
+ use crate::output::Out;
+ use ledger::Ledger;
+ use lines::Lines;
+-pub use lines::LONGEST;
++pub use lines::{Parts, LONGEST};
+ use run::Run;
+ use values::Values;
+ 
+@@ -47,14 +47,14 @@ impl Observer {
+ pub struct TooLong;
+ 
+ /// The record of a start with one ground against its entry.
+-pub fn report(start: &Start, observer: Observer, report: &Report) -> Result<Vec<u8>, TooLong> {
++pub fn report(start: &Start, observer: Observer, report: &Report) -> Result<Parts, TooLong> {
+     let mut lines = Lines::new(start, observer);
+     lines.add("pre-entry", vec![("report", report.to_out(start.program))])?;
+-    Ok(lines.into_bytes())
++    Ok(lines.into_parts())
+ }
+ 
+ /// The record of a run.
+-pub fn run(start: &Start, choices: &Choices, observer: Observer) -> Result<Vec<u8>, TooLong> {
++pub fn run(start: &Start, choices: &Choices, observer: Observer) -> Result<Parts, TooLong> {
+     let (Some(work), Some(construction), Some(input)) =
+         (&start.work, &start.construction, start.input)
+     else {
+diff --git a/contrib/evaluator-rust/src/record/ledger.rs b/contrib/evaluator-rust/src/record/ledger.rs
+index f47afa8..7791dad 100644
+--- a/contrib/evaluator-rust/src/record/ledger.rs
++++ b/contrib/evaluator-rust/src/record/ledger.rs
+@@ -1,6 +1,6 @@
+ //! What a recorded run pays, and the lines that say so (EDITION.md E3-e and E3-h).
+ 
+-use super::lines::Lines;
++use super::lines::{Lines, Parts};
+ use super::sizing::Sizing;
+ use super::{Observer, TooLong};
+ use crate::document::{After, Interruption, Start, Target};
+@@ -488,7 +488,7 @@ impl<'a, 't> Ledger<'a, 't> {
+ 
+     /// Writes the last line, which says how the run ended and which reads show it. Gives the
+     /// whole record.
+-    pub fn close(mut self, end: (&'static str, Out), reads: Out) -> Result<Vec<u8>, TooLong> {
++    pub fn close(mut self, end: (&'static str, Out), reads: Out) -> Result<Parts, TooLong> {
+         let mut projection = vec![
+             end,
+             ("public_actions", Out::List(vec![])),
+@@ -503,7 +503,7 @@ impl<'a, 't> Ledger<'a, 't> {
+         let members =
+             vec![("projection", Out::Object(projection)), ("private_projection_accesses", reads)];
+         self.lines.add("public-projection", members)?;
+-        Ok(self.lines.into_bytes())
++        Ok(self.lines.into_parts())
+     }
+ }
+ 
+diff --git a/contrib/evaluator-rust/src/record/lines.rs b/contrib/evaluator-rust/src/record/lines.rs
+index 195fa08..201cac0 100644
+--- a/contrib/evaluator-rust/src/record/lines.rs
++++ b/contrib/evaluator-rust/src/record/lines.rs
+@@ -8,15 +8,25 @@ use std::io::{self, Write};
+ /// How many bytes a record may have.
+ pub const LONGEST: usize = 1 << 30;
+ 
++/// A record in parts, each of whole lines. A part never moves, so a long record needs little more
++/// than its own size.
++pub type Parts = Vec<Vec<u8>>;
++
++/// From this size on a part is not continued.
++const PART: usize = 1 << 20;
++
+ pub struct Lines<'a, 't> {
+     start: &'a Start<'t>,
+     pub observer: Observer,
+-    bytes: Vec<u8>,
++    full: Parts,
++    last: Vec<u8>,
++    /// How many bytes the last part may have.
++    most: usize,
+ }
+ 
+ impl<'a, 't> Lines<'a, 't> {
+     pub fn new(start: &'a Start<'t>, observer: Observer) -> Lines<'a, 't> {
+-        Lines { start, observer, bytes: Vec::new() }
++        Lines { start, observer, full: Vec::new(), last: Vec::new(), most: LONGEST }
+     }
+ 
+     pub fn add(&mut self, kind: &'static str, members: Members) -> Result<(), TooLong> {
+@@ -27,22 +37,28 @@ impl<'a, 't> Lines<'a, 't> {
+             ("kind", Out::Text(kind)),
+         ];
+         line.extend(members);
+-        let mut end = Bounded(&mut self.bytes);
++        if self.last.len() >= PART {
++            self.most -= self.last.len();
++            self.last.shrink_to_fit();
++            self.full.push(std::mem::take(&mut self.last));
++        }
++        let mut end = Bounded(&mut self.last, self.most);
+         let written = Out::Object(line).write(&mut end, &[]).and_then(|()| end.write_all(b"\n"));
+         written.map_err(|_| TooLong)
+     }
+ 
+-    pub fn into_bytes(self) -> Vec<u8> {
+-        self.bytes
++    pub fn into_parts(mut self) -> Parts {
++        self.full.push(self.last);
++        self.full
+     }
+ }
+ 
+ /// Takes bytes until there are too many. A label can be long, and a line can repeat it often.
+-struct Bounded<'a>(&'a mut Vec<u8>);
++struct Bounded<'a>(&'a mut Vec<u8>, usize);
+ 
+ impl Write for Bounded<'_> {
+     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+-        if bytes.len() > LONGEST - self.0.len() {
++        if bytes.len() > self.1 - self.0.len() {
+             return Err(io::ErrorKind::WriteZero.into());
+         }
+         self.0.extend_from_slice(bytes);
+diff --git a/contrib/evaluator-rust/src/record/run.rs b/contrib/evaluator-rust/src/record/run.rs
+index e9bb59b..109cec2 100644
+--- a/contrib/evaluator-rust/src/record/run.rs
++++ b/contrib/evaluator-rust/src/record/run.rs
+@@ -10,7 +10,7 @@ mod rules;
+ 
+ use super::ledger::{number, site_object, Check, Event, Halt, Ledger, Paid, Pending};
+ use super::values::Values;
+-use super::TooLong;
++use super::{Parts, TooLong};
+ use crate::admission::Choices;
+ use crate::document::{Body, Content, Form, Primitive, Start};
+ use crate::output::{list, Members, Out};
+@@ -132,7 +132,7 @@ impl<'a, 't> Run<'a, 't> {
+     }
+ 
+     /// Runs the entry on its input and gives the whole record.
+-    pub fn record(mut self, input: usize) -> Result<Vec<u8>, TooLong> {
++    pub fn record(mut self, input: usize) -> Result<Parts, TooLong> {
+         let value = match self.entry(input).and_then(|root| self.evaluate(root)) {
+             Ok(value) => value,
+             Err(Halt::Cut(axis, stop)) => return self.stopped(("axis", axis), stop),
+@@ -148,7 +148,7 @@ impl<'a, 't> Run<'a, 't> {
+     }
+ 
+     /// The whole record of a run that fails, since no rule of a definition matches its arguments.
+-    fn failed(self, definition: usize, arguments: &[usize]) -> Result<Vec<u8>, TooLong> {
++    fn failed(self, definition: usize, arguments: &[usize]) -> Result<Parts, TooLong> {
+         let (values, observer) = (&self.values, self.ledger.observer());
+         let shown = arguments.iter().map(|argument| values.shown(*argument));
+         let payload = vec![
+@@ -167,7 +167,7 @@ impl<'a, 't> Run<'a, 't> {
+ 
+     /// The whole record of a run that has no value, for this reason and with this stop object of
+     /// its last event. Every analysis that waits for its subject has a line.
+-    fn stopped(mut self, reason: (&str, &str), stop: Out<'t>) -> Result<Vec<u8>, TooLong> {
++    fn stopped(mut self, reason: (&str, &str), stop: Out<'t>) -> Result<Parts, TooLong> {
+         while let Some(waiting) = self.waiting.pop() {
+             if let Waiting::Subject(analysis) = waiting {
+                 self.cut_subject(&analysis, stop.clone())?;

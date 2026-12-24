@@ -121,6 +121,19 @@ def long_naturals():
 
 
 @case
+def longer_naturals():
+    """The same with 4,000 to 10,000 decimal digits."""
+    rng = random.Random(9)
+    for width in (13290, 20000, 33220):
+        top = 1 << width - 1
+        some = top | rng.getrandbits(width - 1)
+        for name, x, y in [("ones and one", (top << 1) - 1, 1), ("equal", some, some), ("last digit", some | 1, some & ~1), ("half", some, some >> width // 2),
+                           ("short from long", some >> 1, some), ("random", some, top | rng.getrandbits(width - 1))]:
+            for op in ("add", "sub", "compare"):
+                yield f"{width} digits, {name}, {op}", naturals(x, y, op)
+
+
+@case
 def long_refusals():
     """Refusals of long sums and differences for work and for construction, with the evidence of the widths."""
     for a, b in [(3000, 3000), (3000, 2999), (3000, 2998), (2999, 3000), (3000, 1), (1, 3000)]:

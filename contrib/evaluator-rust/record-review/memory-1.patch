@@ -1,0 +1,97 @@
+Proposed in RECORD-REVIEW.md, finding 1, for commit 22c0fe1: without enough memory a record ends
+with exit code 3, not with a signal. In the root of the repository:
+git apply contrib/evaluator-rust/record-review/memory-1.patch
+
+diff --git a/contrib/evaluator-rust/src/main.rs b/contrib/evaluator-rust/src/main.rs
+index 662c1af..1e3a7d4 100644
+--- a/contrib/evaluator-rust/src/main.rs
++++ b/contrib/evaluator-rust/src/main.rs
+@@ -43,7 +43,8 @@ standard input, which has exactly BYTES bytes. OBSERVER is ordinary or linked-ex
+ not used. A record that is longer than 1024 MiB is not printed, not even a part of it.
+ 
+ Exit codes: 0 the run ended or has a report before entry, 1 the command or a file failed,
+-2 the document is refused or does not have BYTES bytes, 3 one of the three limits was reached.";
++2 the document is refused or does not have BYTES bytes, 3 one of the three limits was reached,
++or the memory was too small for the record.";
+ 
+ struct Options {
+     linked_exact: bool,
+@@ -111,6 +112,9 @@ fn record_options() -> Option<(Observer, String)> {
+ 
+ /// Prints the event record of the document on standard input, all of it or nothing.
+ fn record(observer: Observer, bytes: &str) -> Result<(), Failure> {
++    // First the buffer of the output, since the exit after a failed allocation asks for it too.
++    let mut out = io::stdout().lock();
++    memory::end_when_exhausted();
+     let mut text = Vec::new();
+     io::stdin().read_to_end(&mut text)?;
+     if text.len().to_string() != bytes {
+@@ -123,7 +127,6 @@ fn record(observer: Observer, bytes: &str) -> Result<(), Failure> {
+         Decision::Report(report) => record::report(&start, observer, &report)?,
+         Decision::Enter(choices) => record::run(&start, &choices, observer)?,
+     };
+-    let mut out = io::stdout().lock();
+     out.write_all(&lines)?;
+     Ok(out.flush()?)
+ }
+diff --git a/contrib/evaluator-rust/src/memory.rs b/contrib/evaluator-rust/src/memory.rs
+index 128081c..82efd68 100644
+--- a/contrib/evaluator-rust/src/memory.rs
++++ b/contrib/evaluator-rust/src/memory.rs
+@@ -1,12 +1,14 @@
+ //! A count of the bytes in use, so that a run can stop before memory runs out.
+ //!
+ //! Rust ends the process when an allocation fails. A run with a large grant can ask for any
+-//! amount of memory, so the evaluator checks this count at every event and stops by itself.
++//! amount of memory, so the plain run checks this count at every event and stops by itself. The
++//! record has no such limit: it ends when an allocation fails, with an exit code of its own.
+ 
+ #![allow(unsafe_code)]
+ 
+ use std::alloc::{GlobalAlloc, Layout, System};
+-use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
++use std::io::{self, Write};
++use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
+ 
+ struct Counting;
+ 
+@@ -15,6 +17,22 @@ static ALLOCATOR: Counting = Counting;
+ 
+ static USED: AtomicUsize = AtomicUsize::new(0);
+ 
++static ENDS: AtomicBool = AtomicBool::new(false);
++
++/// From now on a failed allocation ends the program with a message and exit code 3, not with a
++/// signal. This is for a run that writes nothing before it has everything.
++pub fn end_when_exhausted() {
++    ENDS.store(true, Relaxed);
++}
++
++fn found(block: *mut u8) -> *mut u8 {
++    if block.is_null() && ENDS.swap(false, Relaxed) {
++        let _ = io::stderr().write_all(b"no record: there is not enough memory for it\n");
++        std::process::exit(3);
++    }
++    block
++}
++
+ /// About how many bytes the program holds now.
+ pub fn used() -> usize {
+     USED.load(Relaxed)
+@@ -35,7 +53,7 @@ fn change(taken: usize, given_back: usize) {
+ unsafe impl GlobalAlloc for Counting {
+     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+         change(size(layout.size()), 0);
+-        unsafe { System.alloc(layout) }
++        found(unsafe { System.alloc(layout) })
+     }
+ 
+     unsafe fn dealloc(&self, block: *mut u8, layout: Layout) {
+@@ -45,6 +63,6 @@ unsafe impl GlobalAlloc for Counting {
+ 
+     unsafe fn realloc(&self, block: *mut u8, layout: Layout, bytes: usize) -> *mut u8 {
+         change(size(bytes), size(layout.size()));
+-        unsafe { System.realloc(block, layout, bytes) }
++        found(unsafe { System.realloc(block, layout, bytes) })
+     }
+ }

@@ -2,9 +2,13 @@
 
 [n] is line n of EDITION.md of E3, "contract n" an entry of its descriptor.json, "PI n" a line of PROGRAM-INPUT.md. A *bare none* is the none that an analysis gives when its subject is no case of its choice.
 
+This list was written with the model, before anything else was opened. What was found out afterwards stands behind *Later*.
+
 Part 1 lists the open choices. Each except C8 has a start in `choices/` whose record comes out differently under the other reading. I planted the other reading in a copy of the model and ran both, so the line and the member named under "Shows" are measured. "Tests" counts the documents of `tests/documents` whose record also differs. Their recorded outputs, which I have not opened, can decide the choice at once.
 
 **C2 is the only choice with a start that no test document decides.** For C2 the reference has to be asked.
+
+*Later:* the reference was asked for all seven starts (`choices.py`). It takes the reading "Taken" each time, and so does the Rust evaluator. A second look at the pages found a sentence that settles C1 (PI 116, "Reuse the rooted empty tuple and option.0 of it wherever present"), C2 (PI 70), C3 (E3 261 itself), C4 (BYTE-CASES.md), C6 (E3 235 with E3 182) and C7 (PI 128). So only C5 is left to the recorded outputs.
 
 ## 1. Open: the page is silent or can be read in two ways
 
@@ -34,7 +38,7 @@ Part 1 lists the open choices. Each except C8 has a start in `choices/` whose re
 
 ### C4 · `outstanding_at_stop` before the quote
 
-- Page: [142] lists the member for all three stops. [144] "outstanding_at_stop is the reservation before any release." No sentence gives its value when nothing was reserved.
+- Page: [142] lists the member for all three stops. [144] "outstanding_at_stop is the reservation before any release." No sentence gives its value when nothing was reserved. *Later:* BYTE-CASES.md does, lines 56 to 65: `[0, 0]` for its four stops before the quote.
 - Taken: `[0,0]`.
 - Other reading: `null`, like `requested` and `deficits` on the same line [209].
 - Shows: `choices/C4.json`, line 2, `terminal.stop`.
@@ -59,6 +63,7 @@ Part 1 lists the open choices. Each except C8 has a start in `choices/` whose re
 ### C7 · Which rule variables have `argument_origin`
 
 - Page: [164] "A variable that is bound inside an argument that is a bare none has argument_origin beside argument_paid_event." [313] "and for a bare none also argument_origin".
+- *Later:* PI 128 settles both: "a variable bound from it has `argument_origin` beside `argument_paid_event`".
 - Taken: every variable of such an argument, at any depth. That is x in the pattern `x`, bound to the bare none itself, and x in `option.0(x)`, bound to its payload.
 - Other readings: (a) only a variable strictly inside, so not in the pattern `x`; (b) only a variable whose own value is the bare none, so not in `option.0(x)`.
 - Shows: `choices/C7.json`, lines 6 and 7 for (a), lines 12 and 13 for (b): the row of `substitution`, and `source` of the local that reads it.
@@ -95,5 +100,5 @@ I take these as decided. They are listed because a reader of one line alone coul
 - The escaping rule of [124] can never apply. PI 18 admits no escape sequence and no byte below 0x20 in a string, so no string of an accepted document holds a quotation mark or a backslash.
 - A pattern can't be nested deeper than 28 constructors. Each opens two containers, and PI 18 allows 64 in all.
 - By contract 52 no operand of a primitive can have an origin. So `origin` in a completed operand occurs only at tuples and cases.
-- [124] refers to BYTE-CASES.md and byte-cases.json. I did not open them, because they were not among the files named to me and may hold expected bytes. A rule that stands only there is missing here.
+- [124] refers to BYTE-CASES.md and byte-cases.json. I did not open them then, because they may hold expected bytes. A rule that stands only there is missing here. *Later:* see C4.
 - Everything before entry (reader, document check, grounds, screen) is imported from `model.py`. The one pre-entry line therefore depends on that file's reading of [93] to [122]. I checked its members against the table a second time, but its choices are not listed here.

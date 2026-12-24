@@ -33,7 +33,7 @@ def main():
             assert whole[0] == 0 and whole[1], (name, n, whole)
             kinds = collections.Counter()
             for memory in limits:
-                status, size, digest, _, message = limited.run(program, data, memory=memory)
+                status, size, digest, *_, message = limited.run(program, data, memory=memory)
                 if status == 0:
                     kind = "whole, exit 0" if (size, digest) == whole[1:3] else "WRONG: exit 0 and another output"
                 else:

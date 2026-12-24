@@ -90,7 +90,7 @@ def constants():
         elif isinstance(x, list):
             for v in x:
                 yield from uses(v)
-    counts = collections.Counter()
+    counts, records = collections.Counter(), collections.Counter()
     for name, observer, lines in RECORDS:
         document, found = DOCUMENTS[name], set()
         pool = document["pool"]
@@ -104,9 +104,11 @@ def constants():
                     found.add((kind == "Q-CaseNone", "the label" if reference in equal else "the built-in name", by))
         if found and observer == "ordinary":
             alone = all(analysis for analysis, _, _ in found)
+            records["only in the none of an analysis" if alone else "in an event that pays",] += 1
             for how, by in {(how, by) for analysis, how, by in found if alone or not analysis}:
                 counts[how, "reached first by: " + by, "only the none of an analysis" if alone else ""] += 1
     show("5. (ordinary) an equal entry is in the pool, and the record has", counts)
+    show("5. the same by record, each counted once", records)
 
 
 def projections():

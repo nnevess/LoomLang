@@ -1,9 +1,9 @@
 """campaign.py GENERATOR FIRST COUNT [JOBS]     random programs, the whole record against the reference.
-GENERATOR is spread (generate.py) or record (recgen.py).
+GENERATOR is record (recgen.py), spread (generate.py), or plain (generate.py, only the programs as they come).
 
-For each seed: the program as the generator aims it, and then the same program with a full grant and up to six of
-its events, late ones first, each with the three stops of the schedule and with one work and one construction too
-few. The selected event is the target, an earlier event, or one that never comes. Both observers."""
+For each seed: the program as the generator aims it, and then, but not for plain, the same program with a full grant
+and up to six of its events, late ones first, each with the three stops of the schedule and with one work and one
+construction too few. The selected event is the target, an earlier event, or one that never comes. Both observers."""
 
 import collections
 import concurrent.futures as cf
@@ -27,7 +27,7 @@ def variants(generator, seed, profile):
     else:
         data, label, aimed = generate.make(seed, profile)
         yield "aimed: " + label.split(":")[0], data
-        if label != "run":
+        if generator == "plain" or label != "run":
             return
         doc = json.loads(data)
     doc["context"]["schedule"] = "no-external-interruption"

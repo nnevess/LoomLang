@@ -130,7 +130,7 @@ FAULTS = [
     # --- numerals and bytes
     ("limb-digit", "the digit at index 64 is read from index 0", NAT, "self.limbs()[(index / 64) as usize] >> (index % 64) & 1 == 1", "self.limbs()[(if index == 64 { 0 } else { index / 64 }) as usize] >> (index % 64) & 1 == 1"),
     ("long-binary", "binary_digits is cut at 4096 digits", NAT, "(0..self.bits()).rev().map(", "(0..self.bits()).rev().take(4096).map("),
-    ("too-long-prefix", "a record that is too long is printed as far as it goes, exit 0", MAIN, "        Decision::Enter(choices) => record::run(&start, &choices, observer)?,", "        Decision::Enter(choices) => record::run(&start, &choices, observer).unwrap_or_default(),"),
+    ("too-long-prefix", "a record that is too long is not printed, but the exit code is 0", MAIN, "        Decision::Enter(choices) => record::run(&start, &choices, observer)?,", "        Decision::Enter(choices) => record::run(&start, &choices, observer).unwrap_or_default(),"),
     ("too-long-two", "a record that is too long ends with the code of a refused document", MAIN, "            (3, format!(\"no record: it would have more than {} bytes\", record::LONGEST))", "            (2, format!(\"no record: it would have more than {} bytes\", record::LONGEST))"),
     ("bytes-count", "the number of bytes is not checked", MAIN, "if text.len().to_string() != bytes {", "if bytes.is_empty() {"),
 ]

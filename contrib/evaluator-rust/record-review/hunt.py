@@ -4,7 +4,8 @@ hunt.py program PROGRAM...    does another program: a trial fix, a build for ano
 
 A planted program is compared with the evaluator as it is, on whole records and exit codes: that evaluator gave the
 same as the reference on every one of these documents. The documents: random programs of both generators with late
-stops and refusals, with odd names and with huge grants, and the directed ones."""
+stops and refusals, with odd names and with huge grants, the directed ones, and a loop that forms 1,020 values. If no
+document notices a fault, two calls follow: one with a wrong number of bytes, and one whose record is above 1 GiB."""
 
 import concurrent.futures as cf
 import hashlib
@@ -19,6 +20,7 @@ import directed
 import generate
 import grants
 import names
+import shapes
 
 FAULTS = both.WORK + "/faults"
 STORE = both.WORK + "/hunt-documents.pickle"
@@ -55,6 +57,7 @@ def documents():
                 items += [(generator, *x) for x in part]
         for function in directed.CASES:
             items += [("directed " + function.__name__, name, generate.encode(doc)) for name, doc in function()]
+        items.append(("a long loop", "loop 510", generate.encode(shapes.shape("loop", 510))))
         out = [x for part in pool.map(expected, items, chunksize=8) for x in part]
     pickle.dump(out, open(STORE, "wb"))
     return out
@@ -63,6 +66,15 @@ def documents():
 def check(job):
     program, (group, name, data, observer, right) = job
     return digest(program, data, observer) == right
+
+
+def last_calls(program):
+    """The two calls that need no whole record: which of them ends in another way than it should?"""
+    short, long = (generate.encode(shapes.shape("endless", n)) for n in (10, 1_000_000))
+    if both.one(program, short, "ordinary", size=len(short) + 1)[:2] != (2, b""):
+        return "the call with a wrong number of bytes"
+    if both.one(program, long, "ordinary")[:2] != (3, b""):
+        return "the call whose record is above 1 GiB"
 
 
 def hunt(args):
@@ -82,6 +94,8 @@ def hunt(args):
                 break
         else:
             found[group] = (tried, None, None)
+    if not any(name for _, name, _ in found.values()) and (call := last_calls(program)):
+        found[call] = (1, call, "ordinary")
     return fault, found
 
 

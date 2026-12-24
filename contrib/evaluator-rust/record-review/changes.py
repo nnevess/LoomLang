@@ -22,7 +22,7 @@ import time
 import both
 
 WORK = both.WORK + "/changes"
-FILES = ["record.rs"] + [f"record/{name}.rs" for name in ("ledger", "run", "sizing", "values", "run/between", "run/primitives", "run/rules")]
+FILES = ["record.rs"] + [f"record/{name}.rs" for name in ("ledger", "run", "sizing", "values", "run/between", "run/primitives", "run/rules", "lines")]
 JOBS = 4
 
 HARNESS = '''

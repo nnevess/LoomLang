@@ -1,5 +1,5 @@
 """theirs.py [FAULT...]     which of the reviewer's planted faults (faults.py) does ../compare/record.py notice?
-theirs.py cases         only makes the cases, and counts them by group and kind
+theirs.py cases         only makes the cases, counts them by group and kind, and says how far they reach
 
 The cases are those of record.py, made with its own functions as its main() does and with as many programs (500). A
 planted program is judged as record.py judges one: by the runner of the edition, by the record that is too long, and
@@ -10,9 +10,10 @@ import json
 import os
 import pickle
 import random
+import re
 import sys
 import time
-from multiprocessing import Pool
+from multiprocessing import Pool, set_start_method
 from pathlib import Path
 
 import both
@@ -24,6 +25,9 @@ import faults
 import record
 from generate import Generator
 
+# record.py seeds a part of its choices with the printed name of this class, and there it stands in the main script.
+Plain = record.Plain
+Plain.__module__ = "__main__"
 STORE = both.WORK + "/theirs-cases.pickle"
 FAULTS = both.WORK + "/faults"
 
@@ -33,7 +37,7 @@ def cases(programs=500):
         return pickle.load(open(STORE, "rb"))
     found, runs = record.stored()
     jobs = [("elsewhere", document, i) for i, (_, document) in enumerate(record.elsewhere())]
-    for group, generator in (("random", Generator), ("plain", record.Plain)):
+    for group, generator in (("random", Generator), ("plain", Plain)):
         for profile in ("a3a-pair", "a3b-pair"):
             jobs += [(group, None, (seed, profile, generator)) for seed in range(programs)]
     with Pool(3) as pool:
@@ -45,6 +49,21 @@ def cases(programs=500):
     random.Random(0).shuffle(found)
     pickle.dump(found, open(STORE, "wb"))
     return found
+
+
+def reach():
+    """How far a get goes, how deep a head fails and how long a natural is, in the right records of the cases."""
+    fields, depths, digits, left_out = collections.Counter(), collections.Counter(), [0], 0
+    for *_, (_, record_, _) in ALL_CASES:
+        if len(record_) > 30_000_000:
+            left_out += 1
+            continue
+        fields.update(int(x) for x in re.findall(rb'"access":"field-slot","index":(\d+)', record_))
+        depths.update((int(x), why.decode()) for x, why in re.findall(rb'"payload_depth":(\d+),"reason":"([a-z-]+)"', record_))
+        digits += [max(map(len, re.findall(rb'(?<![0-9a-zA-Z"])\d+', record_)), default=0)]
+    print("fields that a get takes, counted from zero:", sorted(fields.items()))
+    print("depths at which a head fails:", sorted(depths.items()))
+    print("decimal digits of the longest number:", max(digits), "| records of more than 30 MB, left out here:", left_out)
 
 
 def judge(job):
@@ -69,6 +88,7 @@ def main():
     if names == ["cases"]:
         for (group, kind), n in sorted(collections.Counter((c[0], c[4]) for c in ALL_CASES).items()):
             print(f"{n:6} {group}: {kind}")
+        reach()
         return
     # The workers are forked now, so they have the cases already.
     with Pool(int(os.environ.get("JOBS", 3))) as pool:
@@ -91,4 +111,5 @@ def main():
 
 
 if __name__ == "__main__":
+    set_start_method("fork")  # the workers find the cases in the memory that they get from here
     main()

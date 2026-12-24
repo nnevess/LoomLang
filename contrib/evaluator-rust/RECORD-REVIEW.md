@@ -1,248 +1,367 @@
 # Review of the event record of the Rust evaluator for edition 3
 
-**INCOMPLETE: saved on 2026-12-24 04:21 UTC. Still being measured: the places marked so in finding 2.**
+**Status:** the text is whole. The last checks of its numbers and commands are still running.
 
-Subject: `contrib/evaluator-rust` on branch `event-record`, commit `22c0fe1e6e9c2d5470d59076e0f1bd7acc011c9e`. No file of
-that commit was changed. This branch adds only this report and [`record-review/`](record-review/), the scripts behind it.
-Nobody read `reference/ocaml/src`, a copy of it, or a file that quotes it. The reference was built and run.
+Subject: `contrib/evaluator-rust` on branch `event-record`, commit
+`22c0fe1e6e9c2d5470d59076e0f1bd7acc011c9e`. Nothing of it was changed. This branch adds only this
+report and [`record-review/`](record-review/), the scripts behind it. Everything ran on Linux x86-64
+with 4 processors, Rust 1.97.0 and Python 3.13.
 
-**Words.** A *record* is the list of JSON lines that a run gives, for one of the two *observers*, `ordinary` and `linked-exact`.
-An *event* is a step that has a price. A *bare none* is the none that an analysis gives when its subject is no case of its
-choice. A *planted fault* is a change that makes a copy of the evaluator wrong on purpose, to see whether a test notices.
-A *comparison* is one document under one observer, the whole record of both evaluators, byte by byte, with the exit code.
+The reference was built and run, but nobody read `reference/ocaml/src`, a copy of it, or a file that
+quotes it. An empty folder covered it during the whole review, and a search of all commands of the
+session and its agents found none that shows a line of it.
 
-**Places.** *E3* is `compiler/m2/editions/E3/EDITION.md`, *PI* is `reference/ocaml/PROGRAM-INPUT.md`, and the number is the line.
-*Contract n* is the entry n of `contract` in E3's `descriptor.json`. *README* and `run.py` are those of E3's `tests`. Code lines
-are lines of `src/`.
+**Your rule** for this review: an unfinished record never leaves anything on the output, and never
+ends with exit code 0 or 2.
 
-**Labels.** What has no label was run or read (SOURCE). INFERENCE is a conclusion, PROPOSED a suggestion.
+**Words.** A *record* is the list of JSON lines that a run gives for one of the two *observers*,
+`ordinary` and `linked-exact`. The *record form* is the call `loom-e3 KEY OBSERVER program-stdin
+BYTES`, which prints it. An *event* is a step that has a price. A *comparison* is one document under
+one observer: the whole record and the exit code of this evaluator against those of the reference,
+byte by byte. A *planted fault* is a change that makes a copy of the evaluator wrong on purpose, to
+see whether a test notices. The *stored records* are the expected answers in the tests of the
+edition. An *allocation* is one request of the program for memory.
+
+**Places.** *E3* is `compiler/m2/editions/E3/EDITION.md`, *PI* is
+`reference/ocaml/PROGRAM-INPUT.md`, and the number after them is the line. *Contract n* is the entry
+n of `contract` in E3's `descriptor.json`. Code lines are lines of `src/`.
+
+**Labels.** What has no label was run or read (SOURCE). INFERENCE is a conclusion, PROPOSED a
+suggestion.
 
 ## In short
 
-- **No wrong record on a 64-bit processor.** 244,030 comparisons with programs of my own gave no difference. Six readers, I among
-  them, compared the code with E3-h member by member and found no deviation.
-- **Memory: confirmed.** With 1 GiB a long loop ends with signal 6. In no run did an unfinished record leave a byte on the
-  output or end with 0 or 2. A patch is ready: the same loop then gives its whole record, and larger ones end with 3 (finding 1).
-- **One case breaks your rule about exit code 0**: if standard output is closed, the record is lost and the exit code is 0 (finding 4).
-- **`compare/record.py` notices 95 of my 98 planted faults.** It misses three: heads deeper than six, fields from the tenth on, and
-  naturals of more than about 1,150 decimal digits (finding 2).
-- **Without a record nothing changed** against `8ca32ea`, except the usage text and the new form with four arguments.
-- **`RECORD-QUESTIONS.md`:** only questions 4 and 8 are open, and one that is missing should be added (finding 6).
+- **No wrong record was found on a 64-bit processor.** 244,084 comparisons with programs of my own
+  gave no difference. I read the code against E3-h member by member, and five other agents did the
+  same for one area each. Nobody found a deviation.
+- **Memory: confirmed.** With 1 GiB of address space (`ulimit -v`) a long loop ends with signal 6.
+  No run that lacked memory left a byte on the output or ended with 0 or 2. Two small patches are
+  ready: with the first such a run ends with exit code 3 and a message, and with the second the same
+  loop gives its whole record (finding 1).
+- **Your rule is broken by three calls that have nothing to do with memory** (finding 2). With
+  standard output closed, or open for reading only, the record is lost and the exit code is 0. A
+  full disk keeps the part that had room, with exit code 1.
+- **`compare/record.py` notices 95 of my 98 planted faults.** The other three are what your request
+  names: heads that fail deeper than its cases do, `get` far to the right, and naturals of thousands
+  of digits (finding 3).
+- **Without a record nothing changed** against `8ca32ea`, except the usage text and the record form
+  itself.
+- **`RECORD-QUESTIONS.md`:** the pages answer six of its eight points. For three of them the file
+  says so itself. Two other points are missing (finding 6).
 
 ## Findings
 
-*Medium*: a valid start gets no answer, or the end breaks a rule that you named. *Low*: it needs an unusual call or machine, or it
-concerns tests and questions. *Note*: a text that no longer fits.
+*Medium*: a right call ends without an answer in a way that the usage text does not name, or your
+rule is broken. *Low*: it takes a wrong call or a machine that `REPORT.md` does not claim, or it
+concerns the tests or the questions. *Note*: a text that no longer fits.
 
 | # | Finding | Place | Severity |
 |---|---|---|---|
 | 1 | Too little memory for the record ends the run by a signal | `record/lines.rs:48`, `main.rs:113-129` | medium |
-| 2 | `compare/record.py` misses three planted faults | `compare/record.py` | low |
-| 3 | On a 32-bit build `get` can give a wrong field | `record/run/primitives.rs:180` | low |
-| 4 | Exit code 0 although nobody received the record | `main.rs:126-128` | low |
+| 2 | Three calls break your rule without lack of memory | `main.rs:126-128` | medium |
+| 3 | `compare/record.py` misses three planted faults | `compare/record.py:454`, `compare/generate.py:67` and `:195` | low |
+| 4 | On a 32-bit build `get` can give a wrong field | `record/run/primitives.rs:180` | low |
 | 5 | Standard input is read without a bound | `main.rs:114-119` | low |
-| 6 | `RECORD-QUESTIONS.md`: six of eight points are answered, some sentences are wrong, one question is missing | `RECORD-QUESTIONS.md` | low |
-| 7 | `REPORT.md` describes the evaluator before the record | `REPORT.md` | note |
+| 6 | Questions that a page answers, sentences that do not hold, and two points that are missing | `RECORD-QUESTIONS.md` | low |
+| 7 | The report describes the evaluator before the record | `REPORT.md` | note |
 | 8 | Comments that do not hold | see there | note |
 
 ### 1. Too little memory for the record ends the run by a signal (medium)
 
-**What happens.** The record is kept in one list of bytes, which doubles when it is full (`record/lines.rs:48`). Above 512 MiB the
-next step asks for 1 GiB at once, and above 0.75 GiB of text for 1.5 GiB.
+The record is kept in one list of bytes, which doubles when it is full (`record/lines.rs:48`). After
+512 MiB the next step asks for 1 GiB at once. If the system refuses, Rust ends the program: "memory
+allocation of 1073741824 bytes failed", signal 6.
 
-| Address space | Start | Record | Now | With the patch |
-|---|---|---|---|---|
-| 1,024 MiB | `endless 500000` | 977,001,678 bytes | signal 6, 0 bytes | exit 0, whole |
-| 1,024 MiB | `endless 1000000` | above the limit of 1 GiB | signal 6, 0 bytes | exit 3, 0 bytes, a message |
-| 1,024 MiB | `frames 700` | the same | signal 6, 0 bytes | exit 3, 0 bytes, a message |
-| 1,024 MiB | `doubling 22` | the same | signal 6, 0 bytes | exit 3, 0 bytes, a message |
-
-The message of signal 6 is "memory allocation of 1073741824 bytes failed". If a control group of Linux limits the memory to 1 GiB, the
-system kills the process with signal 9, without a message and with 0 bytes on the output. No program can catch that.
-
-**Your rule holds here.** I ran eight shapes of start with 248 limits from 3 MiB up: 153 runs gave the whole record and exit code 0, 87
-ended with signal 6 and 0 bytes, and 8 did not start. None gave a part, and none ended with 2.
-
-**Repeat.** `python3 -B record-review/limited.py endless 500000 --memory 1024 --only new`, and `python3 -B record-review/sweep.py`.
-
-**PROPOSED: [`record-review/memory.patch`](record-review/memory.patch)**, 82 changed lines, made for `22c0fe1`. It does two things:
-
-1. In the record form a failed allocation ends the program with exit code 3 and "no record: there is not enough memory for it".
-   The place is the program's own allocator in `memory.rs`, so it holds for every allocation, not only for the list of bytes. That matters:
-   a line is first built as a tree of about four times its size, so `try_reserve` on the list alone would not do.
-2. The record is kept in blocks of 1 MiB instead of one list. So it needs its own size and no more.
-
-Checked with the patch: the edition's runner says PASS and PASS, renamed; 15,278 documents of mine give the same record, message and exit code as the reference, and the plain
-run gives the same as before. A refused document still ends with 2, a full disk with 1.
-
-| Other way | Good | Bad |
+| Case | Now | With both patches |
 |---|---|---|
-| Only part 1 of the patch, 24 changed lines | smallest change | `endless 500000` ends with 3 although 1 GiB would do |
-| A limit chosen by the user, as `--memory-limit` | also helps under a control group | the form with four arguments has no place for it, and the count is not exact |
-| Run twice: first count, then print each line at once | 59 MiB instead of 991 | twice the time, and a run that is killed while it prints leaves a part. Your rule forbids that |
+| 1 GiB of address space, `endless 500000`: a record of 977,001,678 bytes | signal 6, 0 bytes | exit 0, the whole record |
+| 1 GiB of address space, `endless 1000000`, `frames 700`, `doubling 22`: records above 1 GiB | signal 6, 0 bytes | exit 3, 0 bytes, a message |
+| 3 to 87 MiB of address space, 248 runs of eight long or deep starts | 153 whole with exit 0, 87 signal 6 with 0 bytes, 8 did not start | 179 whole with exit 0, 61 exit 3 with 0 bytes, 8 did not start |
+| Each allocation refused in turn, alone or with all later ones, for six documents: 30,938 runs | 30,904 signal 6 and 10 exit 1, all with 0 bytes; the other 24 end as with enough memory | 30,794 exit 3 and 126 signal 6, all with 0 bytes; the other 24 as before. The 126 are refused before the arguments are read |
+| 1 GiB in a control group (cgroup) of Linux, `endless 550000`: a record just above 1 GiB | signal 9, 0 bytes, no message | the same, since no program can catch this signal. `endless 500000` has its whole record there already now |
 
-### 2. `compare/record.py` misses three planted faults (low)
+So your rule holds here: no part of a record was printed, and no run without its record ended with 0
+or 2.
 
-I planted 98 faults in copies of the evaluator, chosen before I opened `compare/`. My documents notice all of them. The 32,132 cases of
-`record.py` notice 95. The missing ones:
+**Repeat,** in `record-review/`: `limited.py endless 500000 --memory 1024 --only new`, `sweep.py`,
+`allocations.py`. With a patch, give the last two the path of the program, and the first `--program
+PATH`.
 
-| Fault | Place | Why it is not seen | PROPOSED case |
-|---|---|---|---|
-| a head that fails deeper than six levels is reported at level six | `record/run/rules.rs:116`, `123` | (being measured) | heads of 7 and 28 levels that fail at the last one, for each of the three reasons |
-| `get` from field 64 on says "outside" | `record/run/primitives.rs:180` | (being measured) | `get` of the last field and of the next one, for tuples of 10, 64, 65 and 300 fields |
-| the binary digits of a natural are cut at 4,096 | `nat.rs`, `to_binary` | (being measured) | add, sub and compare of naturals of 1,300 and 5,000 decimal digits, equal ones too |
+**PROPOSED:** two patches for `22c0fe1`, not applied.
 
-Three more faults are noticed by very few cases: rows that go wrong from depth 1,000 on (2 of 15,552 cases), a wrong depth in one row (2 of
-8,836) and a wrong comparison of BYTES (1). If one of these cases is dropped one day, nobody will notice.
+1. [`memory-1.patch`](record-review/memory-1.patch), 27 lines added and 6 removed. In the record
+   form a refused allocation ends the program with exit code 3 and "no record: there is not enough
+   memory for it". This is done in the program's allocator (`memory.rs`), so it holds for every
+   allocation after the arguments are read. That matters: a line is first built as a tree of about
+   four times its size, so `try_reserve` on the list alone would not be enough. Standard output has
+   to be opened first, because the exit uses its buffer too. My first version did not do that and
+   hung when just that allocation was refused.
+2. [`memory-2.patch`](record-review/memory-2.patch), on top of the first, 38 lines added and 20
+   removed. The record is kept in parts that never move. So it needs its own size, and not up to
+   twice as much.
 
-**Repeat.** `record-review/faults.py build`, then `record-review/theirs.py` and `record-review/hunt.py`. (being measured)
+Tried after each of the two: the 21 unit tests pass, the edition's runner says PASS and PASS,
+renamed, the 15,556 comparisons of `hunt.py program` are all equal, and `allocations.py` finds no
+run that breaks your rule or hangs. The run without a record is as before, except for the usage
+text. A record takes 4 % more instructions, all of them from the first patch. With both patches a
+build for 32 bits differs only as finding 4 says, and a build for Windows, run with Wine, gives all
+15,556 comparisons right.
 
-### 3. On a 32-bit build `get` can give a wrong field (low)
+The number 3 is your choice. Here it already stands for the evaluator's own limits. The reference
+has 4 for storage that runs out and 3 for a failed delivery (PI 232).
 
-`record/run/primitives.rs:180` has `fields.get(i as usize)`, which drops the upper half of a 64-bit index. The run without a record is
-careful at the same place: `machine.rs:345` has `usize::try_from(i).ok()?`. Built for `i686-unknown-linux-musl`, `get` of field 2^32 of ⟨7,1⟩ gives 7
-with exit code 0. The right answer is `option.0(⟨⟩)`. On 64 bits nothing is wrong, and `REPORT.md:260` claims only x86-64.
-It is the only conversion in the code of the record that can lose a part of a number.
+| Another way | Good | Bad |
+|---|---|---|
+| A smaller `LONGEST` (`record/lines.rs:9`), for example 256 MiB | one number, and with 1 GiB the four starts above end with 3 and the message that exists already | longer records are no longer printed, and with still less memory signal 6 stays |
+| A limit that the caller sets, as `--memory-limit` is without a record | helps in a control group, if the caller knows its size | the record form has no place for it, except a variable of the environment |
+| Run twice: count first, then print each line at once | 59 MiB instead of 991, so it helps in a control group too | twice the time, and it prints during the whole second run, so a stop leaves a part more easily |
 
-**Repeat.** `record-review/wide_index.py PROGRAM` with a 32-bit build. **PROPOSED:** the words of `machine.rs:345`. With them 350 comparisons of
-`get` that had 58 differences have none.
-
-Also on 32 bits, and older than the record: `4096 << 20` is 0 there (`main.rs:134`, `148`), so every plain run ends with the memory limit.
-
-### 4. Exit code 0 although nobody received the record (low)
-
-Your rule is that an unfinished record never ends with 0. Two calls break it:
+### 2. Three calls break your rule without lack of memory (medium)
 
 | Call | This evaluator | Reference |
 |---|---|---|
-| standard output closed, `>&-` | exit 0, no message | exit 3 |
-| standard output open for reading only, `1</dev/null` | exit 0, no message | exit 3 |
+| standard output closed, `>&-` | exit 0, no message, no record | exit 3 |
+| standard output open for reading only, `1</dev/null` | exit 0, no message, no record | exit 3 |
+| a write that fails midway: a full disk, a pipe that closes | exit 1, a message, and the part that was sent | exit 3, and the part that was sent |
 
-In the first, the start-up code of Rust opens `/dev/null` in place of the closed output. In the second, Rust's `Stdout` hides this one
-error. The plain run does the same (`main.rs:263-268`), also at `8ca32ea`.
+In the first, the start-up code of Rust opens `/dev/null` in place of the closed output. In the
+second, Rust's `Stdout` hides this one error. The run without a record does the same
+(`main.rs:263-268`), also at `8ca32ea`.
 
-**PROPOSED:** for the second, write through a `File` made from a copy of the descriptor; it does report the error (tried). For the first there
-is no clean way after the start, so say in the usage text that standard output has to be open.
+**Repeat,** at the root of the repository: `loom-e3 x/x ordinary program-stdin 715 <
+compiler/m2/editions/E3/mixed/MixA.json >&-; echo $?`, and the same with `1</dev/null` and with
+`>/dev/full`.
 
-Other failed writes end with 1 and a message: a full disk leaves the part that had room, as with the reference (exit 3 there). E3 152 and PI 232
-allow such a part, since what is sent can't be taken back. But then "all of it or nothing" (`main.rs:112`) is not true.
+**PROPOSED:** for the second, write through a `File` made from a copy of the descriptor, which does
+report the error. Tried: exit 1 and "Bad file descriptor". It needs one version for Unix and one for
+Windows, and with `memory-1.patch` it has to stand before `end_when_exhausted()`. For the first I
+know no clean way, so say in the usage text that standard output has to be open. The third can't be
+helped, since what is sent can't be taken back. E3 152 and PI 232 allow it, so your rule needs this
+exception.
+
+### 3. `compare/record.py` misses three planted faults (low)
+
+I planted 98 faults in copies of the evaluator, chosen before I opened `compare/record.py`. It
+notices 95 of them: its 32,132 cases 93, and its check of a record above 1 GiB two more. These are
+the other three. Your request names all three gaps, so they are confirmed here rather than
+discovered.
+
+| Fault | Place | How far the cases of `record.py` go | PROPOSED cases |
+|---|---|---|---|
+| a head that fails deeper than payload depth 6 is said to fail at 6 | `record/run/rules.rs:123` | failures at depth 5 at most: "different-tag" at 5, "non-empty-payload" at 3, "non-case" at 2 | heads of 8 and of 28 levels, for each of the three reasons |
+| `get` says "outside" from index 64 on (counted from zero) | `record/run/primitives.rs:180` | no field read above index 4 | the last index and the next one, in tuples of 10, 64, 65 and 300 fields |
+| the binary digits of a natural stop at 4,096 | `nat.rs:56-58` | no number of more than 151 decimal digits | add and sub of naturals of 1,300 and 5,000 decimal digits |
+
+The code is right in all three places. But if a later change breaks them, no test shows it. The new
+cases belong into `special()` (`compare/record.py:454`). The random programs stay narrow because
+`compare/generate.py` draws at most 500 binary digits (line 67) and an index of 0 to 3 (line 195).
+
+Three more faults hang on few cases: `payload_depth` of a row that stops at 6 (2 of the 32,132 cases
+notice it), the number of a formed value that stops at 1,000 (4), and an index that loses its upper
+half (8).
+
+**My own documents** are not better by nature: on the first try they missed 10 of the first 79
+faults, and I added cases for those. Now `hunt.py` notices all 98.
+
+**A second search, by rule.** `changes.py` changes each comparison, sign, number and statement in
+the code of the record, one at a time: 449 changes, of which 423 compile. `record.py` and `hunt.py`
+notice the same 416. Of the other seven, five are no gap: four of them change nothing that is ever
+read or shown, and the fifth swaps the observers, which only the fast way of running them can't
+show. The last two concern the limit of 1 GiB (`record/lines.rs:9` and `:45`): with 512 MiB in its
+place, or with a record of exactly 1 GiB refused, neither script notices anything.
+
+INFERENCE: for the content of a record the script is a strong test, and what it lacks is depth,
+width and length. It does not try little memory, a closed output or a long input (findings 1, 2 and
+5).
+
+**Repeat,** in `record-review/`: `faults.py build`, `theirs.py cases` (it says how far the cases
+go), `theirs.py`, `hunt.py check`, `hunt.py`, `changes.py build`, `changes.py judge`.
+
+### 4. On a 32-bit build `get` can give a wrong field (low)
+
+`record/run/primitives.rs:180` has `fields.get(i as usize)`, which drops the upper half of a 64-bit
+index. The run without a record is careful at the same place: `machine.rs:345` has
+`usize::try_from(i).ok()?`. Built for `i686-unknown-linux-musl`, `get` of index 2^32 of ⟨7,1⟩ gives
+7 with exit code 0. The right answer is `option.0(⟨⟩)`. On 64 bits nothing is wrong, and `REPORT.md`
+claims only x86-64 (line 260). It is the only conversion in the code of the record that can lose a
+part of a number.
+
+**Repeat:** `cargo build --release --target i686-unknown-linux-musl`, then `wide_index.py PROGRAM`,
+and `directed.py far_fields` with `LOOM_RUST` set to that program. **PROPOSED:** the words of
+`machine.rs:345`. In a copy with them, all 350 comparisons of `far_fields` are equal on 32 bits.
+Without them 58 are not.
+
+Also on 32 bits, but older than the record: `4096 << 20` is 0 there (`main.rs:134`), so a run
+without a record ends at once with the memory limit, unless `--memory-limit` gives less than 4096.
+Line 148 cuts a larger number: 5000 means 904 MiB.
 
 ### 5. Standard input is read without a bound (low)
 
-`main.rs:114-119` reads to the end and then compares the length with BYTES. With 1 GiB on the input and BYTES 100 it takes 1,026 MiB, and with
-too little memory or an endless input it ends with exit code 1, "out of memory". The usage text promises 2 for a wrong number of bytes
-(`main.rs:45-46`). The reference stops after 100 bytes, with 4 MiB, and gives 2.
+`main.rs:114-119` reads to the end and only then compares the length with BYTES. With 1 GiB on the
+input and BYTES 100 it takes 1,026 MiB. With less memory, or with an input that never ends, it gives
+exit code 1 and "out of memory", but the usage text promises 2 for a wrong number of bytes
+(`main.rs:45-46`). The reference stops after the stated bytes and gives 2. The run without a record
+reads in the same way (`main.rs:164`), also at `8ca32ea`.
 
-**PROPOSED:** read BYTES as a number and take at most BYTES + 1 bytes from the input. Tried in a copy.
+**Repeat:** `head -c 1G /dev/zero | (ulimit -v 1048576; loom-e3 x/x ordinary program-stdin 100);
+echo $?`
+
+**PROPOSED:** read BYTES as a number, refuse it with 2 if it is not written as that number is
+(`0100`, `+100`), and take at most BYTES + 1 bytes from the input (tried). It belongs together with
+`memory-1.patch`, which turns the 1 into a 3 with a message about the record.
 
 ### 6. `RECORD-QUESTIONS.md` (low)
 
-All eight points were checked against every page, the stored records and both evaluators, by five readers, and their verdicts by a sixth.
-The counts of stored records are all right.
+Six agents checked every sentence against all pages, the stored records and both evaluators. The
+pages answer six of the eight points. For 2, 3 and 5 the file says so itself. New are the answers to
+1, 6 and 7, and a half of 4.
 
-| Point | True? | Already answered? | What to change |
+| Point | Is it true? | Does a page answer it? | PROPOSED |
 |---|---|---|---|
-| Introduction | "the places where the pages left me a choice" does not hold for 1, 2, 3, 5, 6 and 7. "Writes the whole record of every start" is false above 1 GiB, as question 4 says itself | | say which are open. Say too that E3, the descriptor and the tests are frozen: "Any other change, also a note, needs the owner's yes" (`FREEZE.md:25`) |
-| 1 `admitted_input` | yes, but "that sentence does not help here" does not follow: E3 69 keeps "Equal names prove equal contents" | **yes**: E3 65 "Use pool labels", contract 44 "translate its label to that name in every view", PI 116 | drop it, or move it to a list of wishes for clearer words |
-| 2 `canonical_zero` | yes | **yes**: E3 65, contract 44 "including unrooted ones", E3 170 | the same. "Exactly if" would be better than "if" |
-| 3 `meaning_manifest` | yes | **yes**: PI 126 goes on "with an empty `head_coverage` when no definition has rules", and PI 147 | the same |
-| 4 incomplete run | in part, see below | **half**: whether lines may stand there, yes; the exit code of another evaluator, no | keep the exit code only |
-| 5 rooted constants | yes. 14 is right for events that pay; with the analyses it is 15 | **yes**: descriptor, `names.seed` "offered, literal and reserved compound closure" and `offer.roots`; contract 34 | the same, and add PI 143, see below |
-| 6 accesses of a cut | "No page says it for a cut" is false | **yes**: PI 230 "Only a returned result or the arguments of an uncaught failure permit value traversal" | drop it |
-| 7 position of a branch | "in the other 19 places it counts from one" is false: 18 do, and `report.position` of a branch fault counts from zero | **yes**: contract 58 "Number written branches and rules from zero in maps, resolved binders, diagnostics and records" | drop it |
-| 8 words of a refusal | yes. SOURCE is not the right label for the result of a run | no | the second proposal can't be done: nothing but these refusals is ever counted, so without them the count is always 0 |
-| The guide beside E3 | yes, only that title differs | | "is the last line of a run" is too wide: an incomplete run has none (E3 134) |
+| Introduction | "These are the places where the pages left me a choice": only 4 and 8 are. "The whole record of every start": not above 1 GiB, as question 4 says | | Say which points are open |
+| 1 `admitted_input` | Yes, but "that sentence does not help here" is too strict. Before entry each content has exactly one name, because the pool has "unique content" (E3 17) | **Yes:** E3 65 "Use pool labels", contract 44 "translate its label to that name in every view", PI 116 | Drop it, or call it a wish for clearer words |
+| 2 `canonical_zero` | Yes | **Yes,** as the file says. Clearer than E3 65: contract 44 "including unrooted ones" | The same. In the proposed sentence "only if" is missing: E3 130 has "only for" |
+| 3 `meaning_manifest` | Yes | **Yes,** as the file says. PI 126 goes on "with an empty `head_coverage` when no definition has rules" | The same |
+| 4 incomplete run | Partly, see below | **Half:** what may stand on the output, yes. The exit code of another evaluator, no | Ask only for the exit code |
+| 5 rooted constants | Yes. It is 14 records in events that pay, and 15 with the analyses | **Yes,** as the file says. Also `names.seed` in the descriptor, "offered, literal and reserved compound closure" | The same. Ask about PI 143 instead, see below |
+| 6 accesses of a cut | "No page says it for a cut" is false | **Yes:** PI 230 "On a controlled cut or interruption … project the axis or cause once without traversing a value" | Drop it |
+| 7 position of a branch | "In the other 19 places … it counts from one" is false, it is 18. `report.position` of a fault in a branch counts from zero | **Yes:** contract 58 "Number written branches and rules from zero in maps, resolved binders, diagnostics and records" | Drop it |
+| 8 words of a refusal | Yes, but what one run of this evaluator shows is not SOURCE as the file defines it | No | Keep only the first half. These refusals are the only ones that the runner can count, so without them the count is always 0 |
+| The guide | Yes, all three remarks | | In the proposed sentence say which runs: those that end with a result, a cut, a failure or a stop (E3 132) |
 
-**Question 4.** Three things are wrong in it.
+**Question 4** has one mistake. "It does not say … whether lines of the record may stand on standard
+output by then": E3 152 does, "Only proven output failure permits a strict prefix, always
+incomplete", and so does contract 72, "Keep actual bytes". Three more lines belong there:
 
-- "It does not say … whether lines of the record may stand on standard output by then": E3 152 says "Only proven output failure permits
-  a strict prefix, always incomplete", and contract 72 "Keep actual bytes".
-- The proposed sentence, "ends with another exit than 0 and 2", is false for the reference. An add of 5 to itself with about 270 MiB of
-  address space ends with 2 and "Out_of_memory", and PI 232 allows that.
-- "Counts for nothing" goes against E3 152: a wrong line in the part that did arrive still shows an error.
+- PI 68: "Consume a program purchase only after exit 0 and its complete projection or pre-entry
+  report." So any other exit is no answer, whichever it is.
+- PI 232 allows the reference to end with 2 when storage runs out, and it does: with 263.9 MiB of
+  address space an addition ends with 2 and "Out_of_memory". So the sentence has to say "an
+  evaluator other than the reference".
+- `FREEZE.md`, line 32: the edition claims no limit "on the size of a record or an answer". So the
+  limit of 1 GiB is this evaluator's own.
 
-PROPOSED instead, in PI after line 232, since the README of the tests is frozen: "An evaluator other than the reference ends an incomplete run with
-another exit than 0 and, where it chooses the exit, than 2. What stands on standard output by then is never taken for a whole record."
-Short documents have records that are too long as well: a loop of 508 bytes with W 750000 has a record of 1,394,251,677 bytes.
+The question could also say that short documents are enough. The loop `endless 750000` has 685
+bytes, and its record has 1,467,001,678.
 
-**One question is missing.** A definition with rules and without parameters has a head without patterns. Is its `head_coverage`
-"all-variable-head" or "coverage-unestablished"? E3 148 has "if any head consists solely of variables", which fits either way, and no
-document of the tests decides it. Both evaluators say "all-variable-head", and PI 70 supports that. The start is `record-review/choices/C2.json`.
+**Every proposed sentence needs the owner.** E3, the descriptor and the README of the tests are
+frozen: "Any other change, also a note, needs the owner's yes and a new record of the freeze"
+(`FREEZE.md`, line 25). `PROGRAM-INPUT.md` goes on, but for edition 3 its old bytes count (line 26).
+The file should say so.
 
-**A place where two pages can be read against each other** (E3 9 asks to report these). PI 143 has "a root that holds a constant's content is that constant, and
-otherwise the constant has its reserved reference". Read by the word, an empty tuple that is only a field of the input would be
-`["builtin","empty-tuple"]`. E3 65 seeds "the rooted compound closure", and both evaluators and the stored records give it its label in the pool. INFERENCE: PI
-143 means the closure too and only says it badly.
+**Two points are missing in the file.**
 
-Five more choices that the page leaves open are decided by the tests alone (C3 to C7 in [`record-review/CHOICES.md`](record-review/CHOICES.md)). The evaluator
-has all of them right.
+1. A definition with rules but without parameters has a head without patterns. Is its
+   `head_coverage` "all-variable-head" or "coverage-unestablished"? E3 148 has "if any head consists
+   solely of variables", and PI 147 the like, which can be read either way. PI 70 answers it: an
+   unconditional head "has one variable pattern for each parameter", so with no parameter it has
+   none. Both evaluators give "all-variable-head", but no document of the tests has the case. The
+   start is `record-review/choices/C2.json`. PROPOSED for E3 148: "A head without patterns counts as
+   one."
+2. PI 143 can be read against E3 65, and E3 9 asks to report that. PI 143 has "a root that holds a
+   constant's content is that constant, and otherwise the constant has its reserved reference", and
+   by PI 14 only the input, a literal or an entry of `builtin_pool` is a root. So an empty tuple
+   that is only a field of the input would be `["builtin","empty-tuple"]`. E3 65 has "the rooted
+   compound closure", PI 116 "Reuse the rooted empty tuple and option.0 of it wherever present", and
+   the stored records and both evaluators give it its label in the pool. PROPOSED for PI 143: "an
+   entry that a root reaches and that has a constant's content is that constant".
+
+[`CHOICES.md`](record-review/CHOICES.md) has five more places where one line of E3 alone leaves a
+choice (C3 to C7). Another sentence settles four of them. Only C5, the value of
+`construction_affordable` when work fails, is decided by the stored records alone. The evaluator has
+all of them right.
 
 ### 7. `REPORT.md` describes the evaluator before the record (note)
 
-Line 47 has "about 3,900 lines of Rust", and there are 6,309 now, 2,267 of them for the record. Lines 69-79 don't name the second form of the
-command. Lines 169-170, 267-269 and 341-342 say that this evaluator writes no event record.
-PROPOSED: correct these places, or say at the top that the report is about the commit before the record.
+Lines 5-7 name the commit of the results, `e3556c19a1cc`, but nothing says that the record came
+later. Line 47 has "about 3,900 lines of Rust"; there are 6,309 now, 2,267 of them for the record.
+Lines 69-79 do not name the second form of the command, and lines 113-121 do not name `record.py`.
+Lines 169-170, 267-269 and 341-342 say that this evaluator writes no event record. The memory limit
+of lines 355-359 does not hold for the record. PROPOSED: correct these places, or add one sentence
+to lines 5-7.
 
 ### 8. Comments that do not hold (note)
 
-| Place | What it says | What is right |
+| Place | It says | Right is |
 |---|---|---|
-| `record.rs:3` | a start that is not entered has a single line | only with exactly one ground. A refused start has no record |
+| `record.rs:3` | a start that is not entered has a single line | only a start with exactly one ground has it; a refused one has no record |
 | `record/ledger.rs:161` | the context is the same in every line | the last line has none |
-| `record/ledger.rs:172` | how often each event was reached | each priced site, each analysis and the entry. A let has no count |
-| `record/ledger.rs:351` | a sum has settled its route before the full hold | E3 297 fixes the route at a stop under the hold. A sum that is refused for its construction has had its size pass too, and has no route |
-| `memory.rs:3-4` | the evaluator checks the memory at every event and stops by itself | only the plain run does |
-| `main.rs:112` | all of it or nothing | a failed write leaves a part, see finding 4 |
+| `record/ledger.rs:172` | how often each event was reached | it counts priced sites, analyses and the entry |
+| `record/ledger.rs:351` | the size pass has settled the route before the full hold | E3 297 is the reason: a sum refused for its construction has had its size pass too, but has no route |
+| `record/values.rs:18` | the none that a wrong kind gives | a `get` outside the tuple and an analysis without a case of its choice give it too |
+| `memory.rs:3-4` | the evaluator checks the memory at every event and stops by itself | only the run without a record does |
+| `main.rs:112` | all of it or nothing | a failed write can leave a part (finding 2) |
 
 ## The seven points of the request
 
-**1. The code against E3-h.** I read `record.rs` and all of `record/` against the page, wrote down my reading, and only then opened
-`RECORD-QUESTIONS.md` and `compare/`. Five more readers did the same, each for one area, with programs of their own. I also wrote a
-model of the record in Python from the page alone (`record-review/recmodel.py`). Evaluator, reference and model gave the same bytes in all 5,010
-comparisons of its last version. No deviation.
+**1. The code against E3-h.** I read `record.rs` and all of `record/` against the page and wrote my
+reading down before I opened `RECORD-QUESTIONS.md` and `compare/`. Five other agents did the same
+for one area each, with programs of their own: about 350,000 more comparisons without a difference.
+I also wrote a model of the record in Python from the written rules alone (E3, the descriptor, PI
+and `docs/spec/evaluator`). Evaluator, reference and model give the same bytes in 5,016 comparisons
+(`three.py record 71000 40`, `three.py spread 9300000 40`, `three.py directed 7 40`).
 
-**2. Random programs.** All with both observers and with both profiles. No difference.
+**2. Random programs,** with both observers and both profiles. No difference.
 
-| Programs | Comparisons |
-|---|---|
-| `campaign.py record`: my generator for the record; each program is also ended at early, middle and late events by the work, the construction or a stop | 219,224 |
-| `campaign.py spread`: my generator of the first review, with refused documents | 6,000 |
-| `names.py`: odd names | 3,494 |
-| `grants.py`: grants, counts and visits near 2^64, 2^128 and far above | 4,968 |
+| Script | Programs | Seeds | Comparisons |
+|---|---|---|---|
+| `campaign.py record` | my generator for the record, each program ended early, in the middle and late, by work, by construction or by a stop | 1000-1149, 10000-10199, 20000-22399 | 212,642 |
+| `campaign.py spread` | the same with my generator of the first review, which also makes refused documents | 9100000-9100059, 9101000-9101059 | 6,582 |
+| `campaign.py plain` | the programs of that generator as they come | 9000000-9001499 | 6,000 |
+| `names.py` | odd names | 50000-50039, 53000-53001 | 3,494 |
+| `grants.py` | grants near 2^64, 2^128 and far above, visits near 2^64 and of 10^40 | 61000-61039, 63000-63001 | 4,968 |
 
-The readers of point 1 compared about 330,000 more with their own programs, also without a difference.
+The two campaigns with cuts and stops ended in 125,208 stops, 64,232 refusals for work, 18,304 for
+construction, 11,000 results and failures with the full grant, and 480 other endings, such as
+reports and refused documents. 4,456 of their programs end at event 100 or later, and 2,241 have ten
+or more analyses open at once.
 
-**3. What was missing.** 10,344 comparisons in 17 groups, no difference. Among them: heads of 7 to 28 levels, naturals of up to about 10,000 decimal digits, `get` up to
-field 300, more than ten frames, failures inside open subjects, arguments whose none comes from an analysis, refusals at late events.
-With a stack of 1 MB every shape gave the record of the reference, and on Linux even with 64 KiB.
-I also built it for Windows with the usual 1 MB of stack and ran it under Wine: the edition's 434 documents and 14,502 comparisons.
-One differed at the very start of Wine and did not again in seven repeats, so I count it as Wine's.
+**3. What was missing** (`directed.py`): 10,398 comparisons in 17 groups, no difference. Among them
+are heads of 7 to 28 levels, naturals of up to 10,000 decimal digits, `get` up to field 300, calls
+that no rule fits while analyses are open, arguments that are the none of an analysis, loops that
+are cut at each of their events, and more than a hundred rules, branches, parameters, fields,
+definitions and lets.
 
-**4. Memory.** Findings 1, 4 and 5.
+With 1 MB of stack eleven long or deep shapes (`shapes.py`), such as 3,000 analyses open at once,
+gave the same record as the reference, and on Linux with 64 KiB too. I also built the evaluator for
+Windows, with the usual 1 MB of stack, and ran it with Wine: the edition's runner finds no fault in
+the 434 documents, and the 15,556 comparisons of `hunt.py program` are all equal, as are three long
+shapes. In an earlier run one of 14,502 comparisons failed while Wine was starting, and never again.
 
-**5. Without a record.** The same output, messages and exit codes as at `8ca32ea` for 694 documents and 1,200 random programs with five
-sets of options each, and for 25,000 damaged documents. 45 odd command lines: only the usage text and the new form differ. The
-speed is 0.94 to 1.03 times that of `8ca32ea`.
+**4. Memory:** findings 1, 2 and 5.
 
-**6. Planted faults.** Finding 2.
+**5. Without a record,** the output, the messages and the exit codes are the same as at `8ca32ea`:
+for 694 files and 1,200 random programs with five sets of options each, for 5,000 damaged documents
+with the same five, and for 45 odd command lines, where only the usage text and the new form differ
+(`plainrun.py`). It takes 0.94 to 1.03 times as long (`speed.py`).
 
-**7. The questions.** Finding 6.
+The record form itself has 19 calls of 39 that end in another way than the reference's (`calls.py`).
+None of them breaks your rule. A wrong KEY is ignored (5), which the README of the tests allows
+(line 53). Another observer, another third argument, or three or five arguments give the usage text
+and 1, not 2 (12). The form `program` with hexadecimal does not exist here (1). And 8,000,001 bytes
+are read, since that limit belongs to the tool of the reference (1).
 
-## What I suppose
+**6. Planted faults:** finding 3. The author's own script, run whole with its 500 programs, passes:
+PASS and PASS, renamed, all 32,132 cases right, and each of the 108 faults that it plants itself is
+found.
 
-- That native Windows behaves as Wine does.
-- That the one difference under Wine was Wine's.
-- What PI 143 means (finding 6).
+**7. The questions:** finding 6.
+
+## Supposed, not checked
+
+- Native Windows behaves as Wine does.
+- The second patch helps on Windows and macOS as it does on Linux.
+- Where the evaluator, the reference, my model and the readers agree, the page was understood
+  rightly. All could be wrong alike.
 
 ## NOT RUN, NOT COMPARED
 
-- Native Windows, macOS and ARM: NOT RUN.
-- `compare/record.py` as a whole: (being measured).
-- Records above 1 GiB: NOT COMPARED, since this evaluator doesn't print them. Records above about 100 MB: few.
-- Memory: only Linux with a limit of address space or a control group. A machine that is really short of memory: NOT RUN.
+- Native Windows, macOS and ARM: NOT RUN, neither with the patches nor without.
+- Records above 1 GiB: NOT COMPARED, since this evaluator does not print them.
+- A machine that is really short of memory: NOT RUN. Only limits of address space, single refused
+  allocations and a control group were tried.
 - The compiled programs of edition 3: NOT RUN.
-- The time that a long record takes was not judged.
+- How long a record takes: not judged.
 
-## Repeating
-
-[`record-review/README.md`](record-review/README.md) has a command for each number above.
+[`record-review/README.md`](record-review/README.md) has the commands. The programs of the other
+agents, the Windows build, and the runs in a control group are not in that folder.
