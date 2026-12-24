@@ -84,18 +84,18 @@ index f47afa8..7791dad 100644
  }
  
 diff --git a/contrib/evaluator-rust/src/record/lines.rs b/contrib/evaluator-rust/src/record/lines.rs
-index 195fa08..f834445 100644
+index 195fa08..4bd37d5 100644
 --- a/contrib/evaluator-rust/src/record/lines.rs
 +++ b/contrib/evaluator-rust/src/record/lines.rs
 @@ -8,15 +8,22 @@ use std::io::{self, Write};
  /// How many bytes a record may have.
  pub const LONGEST: usize = 1 << 30;
  
-+/// A record in parts. They end anywhere, also inside a line, and only the first is ever moved. So a
-+/// record needs little more than its own size.
++/// A record in parts, which end anywhere, also inside a line. A full part never moves, so a record
++/// needs little more than its own size.
 +pub type Parts = Vec<Vec<u8>>;
 +
-+/// The room of a part. The first has less as long as that is enough.
++/// How many bytes a full part has. The first can have more.
 +const PART: usize = 1 << 20;
 +
  pub struct Lines<'a, 't> {
@@ -112,7 +112,7 @@ index 195fa08..f834445 100644
      }
  
      pub fn add(&mut self, kind: &'static str, members: Members) -> Result<(), TooLong> {
-@@ -27,25 +34,47 @@ impl<'a, 't> Lines<'a, 't> {
+@@ -27,25 +34,53 @@ impl<'a, 't> Lines<'a, 't> {
              ("kind", Out::Text(kind)),
          ];
          line.extend(members);
@@ -142,12 +142,17 @@ index 195fa08..f834445 100644
 +}
 +
 +impl Bounded {
-+    /// Begins another part, with room for these many bytes at least, if the last is a full one.
++    /// Fills the last part and goes on in new ones.
 +    #[cold]
-+    fn begin(&mut self, bytes: usize) {
-+        if self.last.capacity() >= PART {
-+            let next = Vec::with_capacity(bytes.max(PART));
-+            self.full.push(std::mem::replace(&mut self.last, next));
++    fn spread(&mut self, mut bytes: &[u8]) {
++        while !bytes.is_empty() {
++            if self.last.len() >= PART {
++                let next = Vec::with_capacity(PART);
++                self.full.push(std::mem::replace(&mut self.last, next));
++            }
++            let (now, later) = bytes.split_at(bytes.len().min(PART - self.last.len()));
++            self.last.extend_from_slice(now);
++            bytes = later;
 +        }
 +    }
 +}
@@ -161,10 +166,11 @@ index 195fa08..f834445 100644
          }
 -        self.0.extend_from_slice(bytes);
 +        self.left -= bytes.len();
-+        if bytes.len() > self.last.capacity() - self.last.len() {
-+            self.begin(bytes.len());
++        if bytes.len() <= self.last.capacity() - self.last.len() {
++            self.last.extend_from_slice(bytes);
++        } else {
++            self.spread(bytes);
 +        }
-+        self.last.extend_from_slice(bytes);
          Ok(bytes.len())
      }
  

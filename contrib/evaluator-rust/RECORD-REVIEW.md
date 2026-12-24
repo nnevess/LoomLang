@@ -1,7 +1,5 @@
 # Review of the event record of the Rust evaluator for edition 3
 
-**Status:** the text is whole. The last checks of its numbers and commands are still running.
-
 Subject: `contrib/evaluator-rust` on branch `event-record`, commit
 `22c0fe1e6e9c2d5470d59076e0f1bd7acc011c9e`. Nothing of it was changed. This branch adds only this
 report and [`record-review/`](record-review/), the scripts behind it. Everything ran on Linux x86-64
@@ -104,16 +102,17 @@ PATH`.
    not be enough, because the document, the values and the tree from which a line is written need
    memory too. Standard output has to be opened first, because the exit uses its buffer. My first
    version did not do that and hung when just that allocation was refused.
-2. [`memory-2.patch`](record-review/memory-2.patch), on top of the first, 54 lines added and 23
-   removed. The record is kept in parts of 1 MiB, and a full part never moves. So a record needs
-   little more than its own size, not up to twice as much, also when it is nearly all one line.
+2. [`memory-2.patch`](record-review/memory-2.patch), on top of the first, 60 lines added and 23
+   removed. The record is kept in parts of 1 MiB, which may end inside a line, and a full part never
+   moves. So a record needs little more than its own size, not up to twice as much, also when it is
+   nearly all one line.
 
 Tried after each of the two: the 21 unit tests pass, the edition's runner says PASS and PASS,
 renamed, the 15,556 comparisons of `hunt.py program` are all equal, and `allocations.py` finds no
-run that breaks your rule or hangs. The second patch does not move the limit of a record: 22,852
+run that breaks your rule or hangs. The second patch does not move the limit of a record: 22,988
 runs with limits and parts of many sizes end as without it. The run without a record is as before,
-except for the usage text. A record takes about 4 % more instructions, nearly all of them from the
-first patch. With both patches a build for 32 bits differs only as finding 4 says, and a build for
+except for the usage text. A record takes 3 to 4 % more instructions, all of them from the first
+patch. With both patches a build for 32 bits differs only as finding 4 says, and a build for
 Windows, run with Wine, gives all 15,556 comparisons right.
 
 The number 3 already stands for the evaluator's own limits. The reference has 4 for storage that
@@ -226,18 +225,18 @@ echo $?`
 Six agents checked every sentence against all pages, the stored records and both evaluators. New are
 the answers to 1, 6 and 7, and a half of 4.
 
-| Point | Is it true? | Does a page answer it? | PROPOSED |
+| Point, line | Is it true? | Does a page answer it? | PROPOSED |
 |---|---|---|---|
-| Introduction | "These are the places where the pages left me a choice": only 4 and 8 are. "The whole record of every start": not above 1 GiB, as question 4 says | | Say which points are open |
-| 1 `admitted_input` | Yes, but "that sentence does not help here" is too strict. Before entry each content has exactly one name, because the pool has "unique content" (E3 17) | **Yes:** E3 65 "Use pool labels", contract 44 "translate its label to that name in every view", PI 116 | Drop it, or call it a wish for clearer words |
-| 2 `canonical_zero` | Yes | **Yes,** as the file says. Clearer than E3 65: contract 44 "including unrooted ones" | The same. In the proposed sentence "only if" is missing: E3 130 has "only for" |
-| 3 `meaning_manifest` | Yes | **Yes,** as the file says. PI 126 goes on "with an empty `head_coverage` when no definition has rules" | The same |
-| 4 incomplete run | Partly, see below | **Half:** what may stand on the output, yes. The exit code of another evaluator, no | Ask only for the exit code |
-| 5 rooted constants | Yes. It is 14 records in events that pay, and 15 with the analyses | **Yes,** as the file says. Also `names.seed` in the descriptor, "offered, literal and reserved compound closure" | The same. Ask about PI 143 instead, see below |
-| 6 accesses of a cut | "No page says it for a cut" is false | **Yes:** PI 230 "On a controlled cut or interruption … project the axis or cause once without traversing a value" | Drop it |
-| 7 position of a branch | "In the other 19 places … it counts from one" is false, it is 18. `report.position` of a fault in a branch counts from zero | **Yes:** contract 58 "Number written branches and rules from zero in maps, resolved binders, diagnostics and records" | Drop it |
-| 8 words of a refusal | Yes, but what one run of this evaluator shows is not SOURCE as the file defines it | No | Keep only the first half. These refusals are the only ones that the runner can count, so without them the count is always 0 |
-| The guide | Yes, all three remarks | | In the proposed sentence say which runs: those that end with a result, a cut, a failure or a stop (E3 132) |
+| Introduction, 3 | "These are the places where the pages left me a choice": only 4 and 8 are. "The whole record of every start": not above 1 GiB, as question 4 says | | Say which points are open |
+| 1 `admitted_input`, 16 | Yes, but "that sentence does not help here" is too strict. Before entry each content has exactly one name, because the pool has "unique content" (E3 17) | **Yes:** E3 65 "Use pool labels", contract 44 "translate its label to that name in every view", PI 116 | Drop it, or call it a wish for clearer words |
+| 2 `canonical_zero`, 28 | Yes | **Yes,** as the file says. Clearer than E3 65: contract 44 "including unrooted ones" | The same. In the proposed sentence "only if" is missing: E3 130 has "only for" |
+| 3 `meaning_manifest`, 38 | Yes | **Yes,** as the file says. PI 126 goes on "with an empty `head_coverage` when no definition has rules" | The same |
+| 4 incomplete run, 54 | Partly, see below | **Half:** what may stand on the output, yes. The exit code of another evaluator, no | Ask only for the exit code |
+| 5 rooted constants, 73 | Yes. It is 14 records in events that pay, and 15 with the analyses | **Yes,** as the file says. Also `names.seed` in the descriptor, "offered, literal and reserved compound closure" | The same. Ask about PI 143 instead, see below |
+| 6 accesses of a cut, 89 | "No page says it for a cut" is false | **Yes:** PI 230 "On a controlled cut or interruption … project the axis or cause once without traversing a value" | Drop it |
+| 7 position of a branch, 99 | "In the other 19 places … it counts from one" is false, it is 18. `report.position` of a fault in a branch counts from zero | **Yes:** contract 58 "Number written branches and rules from zero in maps, resolved binders, diagnostics and records" | Drop it |
+| 8 words of a refusal, 112 | Yes, but what one run of this evaluator shows is not SOURCE as the file defines it | No | Keep only the first half. These refusals are the only ones that the runner can count, so without them the count is always 0 |
+| The guide, 123 | Yes, all three remarks | | In the proposed sentence say which runs: those that end with a result, a cut, a failure or a stop (E3 132) |
 
 **Question 4** has one mistake. "It does not say … whether lines of the record may stand on standard
 output by then": E3 152 does, "Only proven output failure permits a strict prefix, always
@@ -275,6 +274,10 @@ The file should say so.
 
 [`CHOICES.md`](record-review/CHOICES.md) has five more places where one line of E3 alone leaves a
 choice (C3 to C7). The evaluator has all of them right.
+
+**Repeat,** in `record-review/`: `stored.py` counts in the stored records, `choices.py` runs the
+starts of `choices/`, and `limited.py sums 1 --memory 263.9 --only reference` shows the 2 of the
+reference.
 
 ### 7. `REPORT.md` describes the evaluator before the record (note)
 

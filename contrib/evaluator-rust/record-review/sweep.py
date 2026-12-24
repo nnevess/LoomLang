@@ -5,6 +5,7 @@ another way? Anything between the two is WRONG. Counts the endings by kind."""
 
 import collections
 import json
+import re
 import sys
 
 import both
@@ -41,7 +42,7 @@ def main():
                     kind = f"nothing, {how}" if size == 0 else f"WRONG: {how} and {size} bytes"
                     if status == 2:
                         kind = "WRONG: exit 2"
-                    kind += ", " + message.split("\n")[-1].split(" bytes ")[-1][:60]
+                    kind += ", " + re.sub(r"\d+", "N", message.split("\n")[0].replace(f"{program}: ", ""))[:60]
                 kinds[kind] += 1
             total += kinds
             print(name, n, whole[1], "bytes |", "; ".join(f"{k}: {v}" for k, v in sorted(kinds.items())), flush=True)
