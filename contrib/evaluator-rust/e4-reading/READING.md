@@ -151,3 +151,34 @@ These spots made a reader stop too, and each has its sentence: the visit numbers
 - Files that the pages cite and that I didn't open. These may settle a place: REF and BYTE-CASES.md (P1), the page of E2 on the framing (P3, P4), CONFORMANCE.md (P8) and the two comparers of [233] (P10). Others are `docs/spec`, `docs/design`, FREEZE.md, the older PROGRAM-INPUT.md, `a1_compare.py` [E3 13], and the files beside E3's page, such as mixed/MixA.json, its example of a start [E3 15].
 - The tests of E4. What they decide comes later as part 6, and the list isn't changed then.
 - The proposed wordings were read against the pages by another agent, but nobody has built anything from them.
+
+## 6. What the tests changed
+
+Added after the list was pushed (commit `3d8042fafcfe69520fbd006a200a08f894232d19`). Parts 1 to 5 stand as they were. *The set* is `compiler/m2/editions/E4/tests` at the commit of `main` named at the top. It is no rule of the edition. It shows how its makers read the pages.
+
+**The models.** Both models, and mine, give the expected bytes and exit in all 1,762 runs of a4-pair (881 starts, two observers): 1,425 records and 337 refusals. Nothing in a model was changed for it. The other 14 starts have one of the seven operations under an older profile, which the models don't have. The set wants exit 2 for them, as [32] does. So S8 is only about programs without the seven.
+
+**What the set shows**
+
+- **P1: the set has A.** `report-head-arity` has one parameter and two patterns, and its record says `"expected":1,"observed":2`. The pages still don't say it, so the wording is still needed.
+- **S2, S5, S6 and S7** are confirmed by 56, 2, 1 and 80 starts, which would get another answer with the other reading. `run.py`, the runner of the set, judges S10 and S13 as part 2 does.
+- **Part 3** is confirmed for a `tuple` or `case` stopped before its quote (3 starts), for the place of an analysis (5 starts) and, by `run.py`, for exit 2 after some lines.
+
+**Where it leans to A, but the place stays open**
+
+- **P3 and P4.** The README gives "an evaluator in any language or a compiled program" the same start document with one LF, and `reads-white-space` has blanks after the last brace. But `run.py` speaks of "a compiled program behind a launcher", and a launcher may change the text. So the set doesn't show what the image itself reads.
+- **P7.** The README says of the line on standard error "What follows is yours", and `run.py` looks only for the four words.
+- **P8.** `run.py` accepts a `stack guard` stop at a call and doesn't count the open ones.
+
+**Where `run.py` differs from the pages**
+
+- It says "incomplete" to two kinds of run that are a difference by the pages: a `stack guard` stop at a self tail call (S9), and a stop of the build at an event that the start stops at `hold`, since the ordered stop comes first [229]. The set has starts for both, such as `64-open-and-a-call-in-last-place` and `64-open-and-a-hold-at-one-more`. The run fails under both words, but only B of P9 allows this one. In the example of P9 `run.py` says "different", as A does. So either `own_stop` in `run.py` has to leave out both kinds, or B holds (PROPOSED).
+
+**What the set doesn't show**
+
+- P2, P5, P6, P10, S1, S3, S4, S11 and S12. The starts that part 2 names for S1, S3 and S4 could be added to it (PROPOSED).
+- Six rules, since no start has a case that would show a program that breaks them: the name of a pool value that is used only inside another one, such as an empty tuple beside a comparison [191]; a bare none from a chosen body [M 215]; `argument_origin` where a variable stands for a value inside a bare none [M 155]; an unmatched call inside an open analysis, which gives no `analysis-subject-cut` line [M 13]; branches that aren't written in the order of their numbers [K 58]; one faulty site at both places of a `prim` [E3 19].
+
+Of the 33 wrong readings of part 4 the set sees 26. The other seven are S3, the first four of these rules, and two that change only a message.
+
+I didn't open the tests of E3, which the README recommends as well, nor `compiler/m2/development/a4_texts.py`, which tries wrong texts. They may show some of this.

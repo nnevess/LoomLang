@@ -26,7 +26,11 @@ You need Linux and Python 3.12 or newer without extra packages. Run everything w
 | `walks.py` | the three bounds of contract 36, one below, at and above each | 40 s |
 | `power.py 0 4` | a quarter of 33 wrong readings, planted one by one: do the random starts see them, 20 s for each | 1 min |
 | `power.py 0 1 90 15` | number 15 needs more time | 90 s |
+| `on_tests.py` | the three models on the test set of E4. `TESTS` names its folder, `compiler/m2/editions/E4/tests` of `main` | 2 s |
+| `on_tests.py seen` | the same with other readings planted: which of them does the set see | 25 s |
 
 `compare.py` takes its two models from `MODEL_ONE` and `MODEL_TWO` (folders; default `one` and `two`), the others all three from `MODELS`. The first number is the first seed, the second the number of seeds. What meets a bound of lines (6,000), time (4 s) or memory (3 GB) is counted as capped and never as equal. `compare.py` and `power.py` write into the folder `out`, or into the one that `OUT` names.
+
+`evaluator.py` makes an evaluator of one model, for the runner of that set: `python3 run.py --set large --jobs 4 --cmd "python3 -B <this folder>/evaluator.py two {observer}"`. The 14 starts of older profiles come out as incomplete there.
 
 The examples that stand in the pages: put the pages into a folder with `E4/`, `E3/` and `reference/PROGRAM-INPUT.md`, then `PAGES=<that folder> python3 -B one/check_examples.py`, and the same for `two/` and `three/`.
